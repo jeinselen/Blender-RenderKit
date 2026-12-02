@@ -6,9 +6,9 @@ import imbuf
 import numpy as np
 
 # Internal imports
-from .render_variables import replaceVariables, renderkit_variable_ui
-from .utility_filecheck import checkExistingAndIncrement
-from .utility_time import secondsToReadable
+from .render_variables import replace_variables, renderkit_variable_ui
+from .utility_filecheck import check_existing_and_increment
+from .utility_time import seconds_to_readable
 from . import utility_panel
 
 
@@ -100,7 +100,7 @@ def _set_view(window, area, region, ppu, cx, cy):
 # Operator
 
 class RENDERKIT_OT_render_screenshot(bpy.types.Operator):
-	bl_idname = "node.render_screenshot"
+	bl_idname = "renderkit.render_screenshot"
 	bl_label = "Render Screenshot"
 	bl_options = {'REGISTER'}
 
@@ -110,7 +110,7 @@ class RENDERKIT_OT_render_screenshot(bpy.types.Operator):
 		return (space and space.type == 'NODE_EDITOR' and (space.edit_tree or space.node_tree))
 	
 	def execute(self, context):
-		settings = context.scene.render_kit_settings
+		settings = context.scene.renderkit_settings
 		self.scene = context.scene
 		start_time = time.time()
 
@@ -324,8 +324,8 @@ class RENDERKIT_OT_render_screenshot(bpy.types.Operator):
 		# Resolve the output path
 		ext = {'PNG': 'png', 'JPEG': 'jpg', 'TIFF': 'tif'}[self.file_format]
 		file_path = self.filepath + '.' + ext
-		file_path = replaceVariables(self.scene, file_path)
-		file_path = checkExistingAndIncrement(file_path, overwrite=self.overwrite)
+		file_path = replace_variables(self.scene, file_path)
+		file_path = check_existing_and_increment(file_path, overwrite=self.overwrite)
 		absolute_path = bpy.path.abspath(file_path)
 		out_dir = os.path.dirname(absolute_path)
 		if not out_dir:
@@ -360,7 +360,7 @@ class RENDERKIT_OT_render_screenshot(bpy.types.Operator):
 		def draw(self, context):
 			self.layout.label(text=filepath)
 			self.layout.label(text=f"{out_w} × {out_h} px")
-		context.window_manager.popup_menu(draw, title="Render Screenshot Completed " + secondsToReadable(render_time), icon='IMAGE_DATA')
+		context.window_manager.popup_menu(draw, title="Render Screenshot Completed " + seconds_to_readable(render_time), icon='IMAGE_DATA')
 
 
 
@@ -369,6 +369,7 @@ class RENDERKIT_OT_render_screenshot(bpy.types.Operator):
 
 class RENDERKIT_PT_render_screenshot(bpy.types.Panel):
 	bl_label = "Render Screenshot"
+	bl_idname = "RENDERKIT_PT_render_screenshot"
 	bl_space_type = 'NODE_EDITOR'
 	bl_region_type = 'UI'
 	bl_category = 'Node'
@@ -383,7 +384,7 @@ class RENDERKIT_PT_render_screenshot(bpy.types.Panel):
 		return (prefs.renderscreenshot_enable and space and space.type == 'NODE_EDITOR' and (space.edit_tree or space.node_tree))
 	
 	def draw(self, context):
-		settings = context.scene.render_kit_settings
+		settings = context.scene.renderkit_settings
 		space = context.space_data
 		layout = self.layout
 		
@@ -394,6 +395,7 @@ class RENDERKIT_PT_render_screenshot(bpy.types.Panel):
 		ppu = ui_scale * settings.screenshot_scale
 		target_nodes = get_target_nodes(node_tree) if node_tree else []
 		bounds = compute_node_bounds(target_nodes, ui_scale) if target_nodes else None
+		operator_text = "Save Image"
 		if bounds:
 			pad_view = settings.screenshot_padding / ppu
 			w = int(round((bounds[2] - bounds[0] + 2 * pad_view) * ppu))
@@ -404,7 +406,9 @@ class RENDERKIT_PT_render_screenshot(bpy.types.Panel):
 		
 		# Render screenshot button
 #		layout.operator(RENDERKIT_OT_render_screenshot.bl_idname, icon='IMAGE_DATA')
-		layout.operator(RENDERKIT_OT_render_screenshot.bl_idname, text=operator_text, icon='IMAGE_PLANE') # IMAGE_DATA IMAGE_BACKGROUND IMAGE_PLANE FILE_IMAGE
+		row = layout.row()
+		row.enabled = bounds is not None
+		row.operator(RENDERKIT_OT_render_screenshot.bl_idname, text=operator_text, icon='IMAGE_PLANE') # IMAGE_DATA IMAGE_BACKGROUND IMAGE_PLANE FILE_IMAGE
 		
 		# Additional settings
 		header, panel = layout.panel("render_screenshot_subpanel", default_closed=True)
@@ -455,7 +459,4 @@ def unregister():
 	# Deregister classes
 	for cls in reversed(classes):
 		bpy.utils.unregister_class(cls)
-
-if __name__ == "__main__":
-	register()
 	

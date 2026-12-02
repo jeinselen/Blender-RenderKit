@@ -17,8 +17,9 @@ FFMPEG_FORMATS = (
 # •Autosave Images panel
 # •Autosave Videos panel
 
-class RENDER_PT_autosave_image(bpy.types.Panel):
+class RENDERKIT_PT_autosave_image(bpy.types.Panel):
 	bl_label = "Autosave Images"
+	bl_idname = "RENDERKIT_PT_autosave_image"
 	bl_space_type = 'PROPERTIES'
 	bl_region_type = 'WINDOW'
 	bl_context = "output"
@@ -34,7 +35,7 @@ class RENDER_PT_autosave_image(bpy.types.Panel):
 	
 	def draw(self, context):
 		prefs = context.preferences.addons[__package__].preferences
-		settings = context.scene.render_kit_settings
+		settings = context.scene.renderkit_settings
 		
 		layout = self.layout
 		layout.use_property_decorate = False  # No animation
@@ -98,8 +99,9 @@ class RENDER_PT_autosave_image(bpy.types.Panel):
 
 
 
-class RENDER_PT_autosave_video(bpy.types.Panel):
+class RENDERKIT_PT_autosave_video(bpy.types.Panel):
 	bl_label = "Autosave Videos"
+	bl_idname = "RENDERKIT_PT_autosave_video"
 	bl_space_type = 'PROPERTIES'
 	bl_region_type = 'WINDOW'
 	bl_context = "output"
@@ -116,7 +118,7 @@ class RENDER_PT_autosave_video(bpy.types.Panel):
 		)
 	
 	def draw(self, context):
-		settings = context.scene.render_kit_settings
+		settings = context.scene.renderkit_settings
 		
 		layout = self.layout
 		layout.use_property_decorate = False  # No animation
@@ -209,7 +211,7 @@ class RENDER_PT_autosave_video(bpy.types.Panel):
 # •Registration function
 # •Unregistration function
 			
-classes = (RENDER_PT_autosave_image, RENDER_PT_autosave_video)
+classes = (RENDERKIT_PT_autosave_image, RENDERKIT_PT_autosave_video)
 
 def register():
 	# Register classes
@@ -220,6 +222,3 @@ def unregister():
 	# Deregister classes
 	for cls in reversed(classes):
 		bpy.utils.unregister_class(cls)
-
-if __package__ == "__main__":
-	register()

@@ -5,7 +5,7 @@ import time
 import json
 
 # Local imports
-from .render_variables import replaceVariables
+from .render_variables import replace_variables
 from . import utility_data
 
 ###########################################################################
@@ -15,20 +15,20 @@ from . import utility_data
 # •Replace output variables
 
 @persistent
-def render_kit_start(scene):
+def renderkit_start(scene):
 	# Isolate handler faults from the render loop
 	try:
-		_render_kit_start(scene)
+		_renderkit_start(scene)
 	except Exception:
 		import traceback
 		print("[RenderKit] error in render_init handler:")
 		traceback.print_exc()
 
-def _render_kit_start(scene):
+def _renderkit_start(scene):
 	prefs = bpy.context.preferences.addons[__package__].preferences
 	# Cache preferences for the per-frame handlers so they avoid bpy.context access mid-render
 	utility_data.cache_prefs(prefs)
-	settings = scene.render_kit_settings
+	settings = scene.renderkit_settings
 	
 	# Get compositing nodes for either Blender 4.5 or 5.0
 	compositing = scene.node_tree if bpy.app.version < tuple([5,0,0]) else scene.compositing_node_group
@@ -107,13 +107,13 @@ def _render_kit_start(scene):
 	
 	
 	# If file name processing is enabled and a sequence is underway, re-process output variables
-	# Note: {serial} usage is not checked here as it should have already been completed by the render_kit_start function
+	# Note: {serial} usage is not checked here as it should have already been completed by the renderkit_start function
 	if prefs.render_variable_enable:
 		
 		# Filter render output file path
 		if settings.output_file_path:
 			# Replace scene filepath output with the processed version from the original saved version
-			scene.render.filepath = replaceVariables(scene, settings.output_file_path)
+			scene.render.filepath = replace_variables(scene, settings.output_file_path)
 			
 		# Filter compositing node file paths
 		if scene.render.use_compositing and compositing and settings.output_file_nodes:
@@ -134,12 +134,12 @@ def _render_kit_start(scene):
 							# Reset base path
 							node.base_path = node_data.get("directory", node.base_path)
 							# Replace dynamic variables in the base path
-							node.base_path = replaceVariables(scene, node.base_path)
+							node.base_path = replace_variables(scene, node.base_path)
 						else:
 							# Reset base path
 							node.directory = node_data.get("directory", node.directory)
 							# Replace dynamic variables in the base path
-							node.directory = replaceVariables(scene, node.directory)
+							node.directory = replace_variables(scene, node.directory)
 						
 						# Get output port data
 						output_port_data = node_data.get("outputs", {})
@@ -150,11 +150,11 @@ def _render_kit_start(scene):
 									# Reset slot path
 									output_port.path = port_data.get("path", output_port.path)
 									# Replace dynamic variables in the slot path
-									output_port.path = replaceVariables(scene, output_port.path)
+									output_port.path = replace_variables(scene, output_port.path)
 							else:
 								output_port = node.file_output_items[int(i)]
 								if output_port:
 									# Reset port path
 									output_port.name = port_data.get("name", output_port.name)
 									# Replace dynamic variables in the output port path
-									output_port.name = replaceVariables(scene, output_port.name)
+									output_port.name = replace_variables(scene, output_port.name)

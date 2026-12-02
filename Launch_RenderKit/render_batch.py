@@ -16,11 +16,10 @@ from . import utility_panel
 # •Set target material > node for Batch Render Images
 
 # Process batch rendering queue
-class batch_render_start(bpy.types.Operator):
-	bl_idname = 'render.batch_render_start'
+class RENDERKIT_OT_batch_render_start(bpy.types.Operator):
+	bl_idname = 'renderkit.batch_render_start'
 	bl_label = 'Begin Batch Render'
 	bl_description = "Batch render specified elements"
-	bl_space_type = "VIEW_3D"
 	
 	@classmethod
 	def poll(cls, context):
@@ -44,7 +43,7 @@ class batch_render_start(bpy.types.Operator):
 		# Get scene from context
 		scene = context.scene
 		# Get settings from scene
-		settings = scene.render_kit_settings
+		settings = scene.renderkit_settings
 		settings.batch_active = True
 		
 		# Preserve manually entered batch index and values
@@ -53,7 +52,7 @@ class batch_render_start(bpy.types.Operator):
 		original_batch_random = settings.batch_random
 		
 		# Batch render cameras
-		if settings.batch_type == 'cams':
+		if settings.batch_type == 'CAMERAS':
 			# Preserve original active camera and render resolution
 			original_camera = scene.camera
 			original_resolution_x = scene.render.resolution_x
@@ -82,7 +81,7 @@ class batch_render_start(bpy.types.Operator):
 			# Render each camera in the list
 			for cam in source_cameras:
 				# Set batch values
-				settings.batch_factor = settings.batch_index / batch_length
+				settings.batch_factor = (settings.batch_index / batch_length) if batch_length > 0 else 0.0
 				settings.batch_random = hash(settings.batch_factor * 0.9998 + 0.0001) / 1000000 % 1
 				
 				# Set rendering camera to current camera
@@ -101,7 +100,7 @@ class batch_render_start(bpy.types.Operator):
 					scene.render.resolution_y = original_resolution_y
 				
 				# Render
-				if settings.batch_range == 'img':
+				if settings.batch_range == 'IMAGE':
 					# Render Still
 					bpy.ops.render.render(animation=False, write_still=True, use_viewport=True)
 				else:
@@ -121,7 +120,7 @@ class batch_render_start(bpy.types.Operator):
 			scene.render.resolution_y = original_resolution_y
 		
 		# Batch render collections
-		if settings.batch_type == 'cols':
+		if settings.batch_type == 'COLLECTIONS':
 			# If we need to support direct selection of multiple collections...
 			# https://blender.stackexchange.com/questions/249139/selecting-a-collection-via-python
 			# ...but for now I'm keeping this simpler
@@ -160,7 +159,7 @@ class batch_render_start(bpy.types.Operator):
 			# Render each collection in the list
 			for col in source_collections:
 				# Set batch values
-				settings.batch_factor = settings.batch_index / batch_length
+				settings.batch_factor = (settings.batch_index / batch_length) if batch_length > 0 else 0.0
 				settings.batch_random = hash(settings.batch_factor * 0.9998 + 0.0001) / 1000000 % 1
 				
 				# Set current collection name
@@ -171,7 +170,7 @@ class batch_render_start(bpy.types.Operator):
 				col.exclude = False
 				
 				# Render
-				if settings.batch_range == 'img':
+				if settings.batch_range == 'IMAGE':
 					# Render Still
 					bpy.ops.render.render(animation=False, write_still=True, use_viewport=True)
 				else:
@@ -194,7 +193,7 @@ class batch_render_start(bpy.types.Operator):
 			settings.batch_collection_name = ''
 		
 		# Batch render items
-		if settings.batch_type == 'itms':
+		if settings.batch_type == 'ITEMS':
 			# Preserve original item selection
 			original_selection = [obj for obj in context.selected_objects]
 			
@@ -231,7 +230,7 @@ class batch_render_start(bpy.types.Operator):
 			# Render each item in the list
 			for itm in source_items:
 				# Set batch values
-				settings.batch_factor = settings.batch_index / batch_length
+				settings.batch_factor = (settings.batch_index / batch_length) if batch_length > 0 else 0.0
 				settings.batch_random = hash(settings.batch_factor * 0.9998 + 0.0001) / 1000000 % 1
 				
 				# Set current object to selected, active, and renderable
@@ -240,7 +239,7 @@ class batch_render_start(bpy.types.Operator):
 				itm.hide_render = False
 				
 				# Render
-				if settings.batch_range == 'img':
+				if settings.batch_range == 'IMAGE':
 					# Render Still
 					bpy.ops.render.render(animation=False, write_still=True, use_viewport=True)
 				else:
@@ -269,7 +268,7 @@ class batch_render_start(bpy.types.Operator):
 				context.view_layer.objects.active = original_active
 		
 		# Batch render images
-		if settings.batch_type == 'imgs':
+		if settings.batch_type == 'IMAGES':
 			# Get source folder and target names
 			source_folder = bpy.path.abspath(settings.batch_images_location)
 			source_images = []
@@ -309,7 +308,7 @@ class batch_render_start(bpy.types.Operator):
 			# Batch render images (assumes we've already cancelled if there's an error with the folder)
 			for img_file in source_images:
 				# Set batch values
-				settings.batch_factor = settings.batch_index / batch_length
+				settings.batch_factor = (settings.batch_index / batch_length) if batch_length > 0 else 0.0
 				settings.batch_random = hash(settings.batch_factor * 0.9998 + 0.0001) / 1000000 % 1
 				
 				# Import as new image if it doesn't already exist
@@ -319,7 +318,7 @@ class batch_render_start(bpy.types.Operator):
 				target.image = image
 				
 				# Render
-				if settings.batch_range == 'img':
+				if settings.batch_range == 'IMAGE':
 					# Render Still
 					bpy.ops.render.render(animation=False, write_still=True, use_viewport=True)
 				else:
@@ -340,11 +339,10 @@ class batch_render_start(bpy.types.Operator):
 		return {'FINISHED'}
 
 # Set target material > node for Batch Render Images
-class batch_image_target(bpy.types.Operator):
-	bl_idname = 'render.batch_image_target'
+class RENDERKIT_OT_batch_image_target(bpy.types.Operator):
+	bl_idname = 'renderkit.batch_image_target'
 	bl_label = 'Assign image target'
 	bl_description = "Assign active node in material as target for batch rendering images"
-	bl_space_type = "NODE_EDITOR"
 	bl_options = {'REGISTER', 'UNDO'}
 	
 	@classmethod
@@ -358,7 +356,7 @@ class batch_image_target(bpy.types.Operator):
 		)
 	
 	def execute(self, context):
-		settings = context.scene.render_kit_settings
+		settings = context.scene.renderkit_settings
 		
 		# Assign active material from active object
 		settings.batch_images_material = context.view_layer.objects.active.active_material.name
@@ -367,11 +365,10 @@ class batch_image_target(bpy.types.Operator):
 		return {'FINISHED'}
 
 # Manually set camera and/or render resolution
-class batch_camera_update(bpy.types.Operator):
-	bl_idname = 'render.batch_camera_update'
+class RENDERKIT_OT_batch_camera_update(bpy.types.Operator):
+	bl_idname = 'renderkit.batch_camera_update'
 	bl_label = 'Update batch rendering camera'
 	bl_description = "Update batch rendering camera"
-	bl_space_type = "VIEW_3D"
 	
 	list_offset: bpy.props.IntProperty(default=0)
 	
@@ -381,7 +378,7 @@ class batch_camera_update(bpy.types.Operator):
 	
 	def execute(self, context):
 		scene = context.scene
-		settings = scene.render_kit_settings
+		settings = scene.renderkit_settings
 		
 		# Get current camera
 		target_camera = scene.camera
@@ -421,7 +418,7 @@ class batch_camera_update(bpy.types.Operator):
 				target_camera = source_cameras[0]
 			
 			# Set batch values
-			settings.batch_factor = settings.batch_index / batch_length
+			settings.batch_factor = (settings.batch_index / batch_length) if batch_length > 0 else 0.0
 			settings.batch_random = hash(settings.batch_factor * 0.9998 + 0.0001) / 1000000 % 1
 		
 			# Set rendering camera to current camera and make the item active for editing
@@ -446,14 +443,13 @@ class batch_camera_update(bpy.types.Operator):
 #	•Items (objects and/or lights)
 #	•Images (with folder and material node selection)
 
-class BATCH_PT_batch_render(bpy.types.Panel):
+class RENDERKIT_PT_batch_render(bpy.types.Panel):
 	bl_label = 'Batch Render'
-	bl_idname = 'BATCH_PT_batch_render'
+	bl_idname = 'RENDERKIT_PT_batch_render'
 	bl_description = 'Manage batch rendering options'
 	bl_space_type = 'PROPERTIES'
 	bl_region_type = 'WINDOW'
 	bl_context = "output"
-	bl_category = 'Batch'
 	bl_order = 44
 	bl_options = {'DEFAULT_CLOSED'}
 	
@@ -461,17 +457,11 @@ class BATCH_PT_batch_render(bpy.types.Panel):
 	def poll(cls, context):
 		return context.preferences.addons[__package__].preferences.batch_enable
 	
-	def draw_header(self, context):
-		try:
-			layout = self.layout
-		except Exception as exc:
-			print(str(exc) + ' | Error in Render Kit: Batch Render panel header')
-			
 	def draw(self, context):
 		if True:
 			prefs = context.preferences.addons[__package__].preferences
 			scene = context.scene
-			settings = scene.render_kit_settings
+			settings = scene.renderkit_settings
 			
 			# UI Layout
 			layout = self.layout
@@ -489,7 +479,7 @@ class BATCH_PT_batch_render(bpy.types.Panel):
 			input2 = layout.column(align=True)
 			
 			# Settings for Cameras
-			if settings.batch_type == 'cams':
+			if settings.batch_type == 'CAMERAS':
 				# Direct selection of cameras
 				batch_count = len([obj for obj in context.selected_objects if obj.type == 'CAMERA'])
 				
@@ -525,20 +515,20 @@ class BATCH_PT_batch_render(bpy.types.Panel):
 					
 					# Switch to previous camera in list
 					if batch_count > 1:
-						op0 = buttons.operator(batch_camera_update.bl_idname, text = "Previous", icon = "TRIA_LEFT") # 
+						op0 = buttons.operator(RENDERKIT_OT_batch_camera_update.bl_idname, text = "Previous", icon = "TRIA_LEFT") # 
 						op0.list_offset = -1
 					
 					# Update current camera
-					op1 = buttons.operator(batch_camera_update.bl_idname, text = "Update", icon = "FILE_REFRESH") # 
+					op1 = buttons.operator(RENDERKIT_OT_batch_camera_update.bl_idname, text = "Update", icon = "FILE_REFRESH") # 
 					op1.list_offset = 0
 					
 					# Switch to next camera in list
 					if batch_count > 1:
-						op2 = buttons.operator(batch_camera_update.bl_idname, text = "Next", icon = "TRIA_RIGHT") # 
+						op2 = buttons.operator(RENDERKIT_OT_batch_camera_update.bl_idname, text = "Next", icon = "TRIA_RIGHT") # 
 						op2.list_offset = 1
 			
 			# Settings for Collections
-			if settings.batch_type == 'cols':
+			if settings.batch_type == 'COLLECTIONS':
 				# Collection children (no direct selection of collections currently supported)
 				batch_count = len(context.view_layer.active_layer_collection.children)
 				
@@ -560,7 +550,7 @@ class BATCH_PT_batch_render(bpy.types.Panel):
 				feedback.label(text=feedback_text, icon=feedback_icon)
 			
 			# Settings for Items
-			if settings.batch_type == 'itms':
+			if settings.batch_type == 'ITEMS':
 				# Direct selection of items
 				batch_count = len([obj for obj in context.selected_objects if obj.type != 'CAMERA'])
 				
@@ -591,7 +581,7 @@ class BATCH_PT_batch_render(bpy.types.Panel):
 				feedback.label(text=feedback_text, icon=feedback_icon)
 			
 			# Settings for Images
-			if settings.batch_type == 'imgs':
+			if settings.batch_type == 'IMAGES':
 				# Source directory
 				input1.prop(settings, 'batch_images_location', text='')
 				
@@ -620,7 +610,7 @@ class BATCH_PT_batch_render(bpy.types.Panel):
 					target_text = 'Assign Image Node'
 					target_icon = 'ERROR'
 				
-				input2.operator(batch_image_target.bl_idname, text=target_text)
+				input2.operator(RENDERKIT_OT_batch_image_target.bl_idname, text=target_text)
 				
 				# List the assigned material node if it exists
 				if bpy.data.materials.get(settings.batch_images_material) and bpy.data.materials[settings.batch_images_material].node_tree.nodes.get(settings.batch_images_node):
@@ -662,16 +652,16 @@ class BATCH_PT_batch_render(bpy.types.Panel):
 				box = input3.box()
 				box.label(text='Open Render Kit preferences and enable variables', icon='ERROR') # ERROR WARNING_LARGE
 			elif '{batch}' not in context.scene.render.filepath:
-				if settings.batch_type == 'cams' and '{camera}' not in context.scene.render.filepath:
+				if settings.batch_type == 'CAMERAS' and '{camera}' not in context.scene.render.filepath:
 					box = input3.box()
 					box.label(text='Add {{camera}} or {{batch}} variable', icon='ERROR')
-				elif settings.batch_type == 'cols' and '{collection}' not in context.scene.render.filepath:
+				elif settings.batch_type == 'COLLECTIONS' and '{collection}' not in context.scene.render.filepath:
 					box = input3.box()
 					box.label(text='Add {{collection}} or {{batch}} variable', icon='ERROR')
-				elif settings.batch_type == 'itms' and '{item}' not in context.scene.render.filepath:
+				elif settings.batch_type == 'ITEMS' and '{item}' not in context.scene.render.filepath:
 					box = input3.box()
 					box.label(text='Add {{item}} or {{batch}} variable', icon='ERROR')
-				elif settings.batch_type == 'imgs' and '{node}' not in context.scene.render.filepath:
+				elif settings.batch_type == 'IMAGES' and '{node}' not in context.scene.render.filepath:
 					box = input3.box()
 					box.label(text='Add {{node}} or {{batch}} variable', icon='ERROR')
 			
@@ -695,7 +685,7 @@ class BATCH_PT_batch_render(bpy.types.Panel):
 			else:
 				batch_text = 'Batch Render '
 				batch_text += str(batch_count)
-				if settings.batch_range == 'img':
+				if settings.batch_range == 'IMAGE':
 					batch_text += ' Image'
 					batch_icon = 'RENDER_STILL'
 				else:
@@ -704,16 +694,16 @@ class BATCH_PT_batch_render(bpy.types.Panel):
 				batch_text += 's' if batch_count > 1 else ''
 			
 			# Start batch render button
-			button.operator(batch_render_start.bl_idname, text=batch_text, icon=batch_icon)
+			button.operator(RENDERKIT_OT_batch_render_start.bl_idname, text=batch_text, icon=batch_icon)
 
 
 
 ###########################################################################
 # Instance panel in the 3D View
 
-class BATCH_PT_batch_render_3dview(bpy.types.Panel):
+class RENDERKIT_PT_batch_render_3dview(bpy.types.Panel):
 	bl_label = "Batch Render"
-	bl_idname = "BATCH_PT_batch_render_3DView"
+	bl_idname = "RENDERKIT_PT_batch_render_3dview"
 	bl_space_type = 'VIEW_3D'
 	bl_region_type = 'UI'
 	bl_category = 'Launch'
@@ -723,12 +713,12 @@ class BATCH_PT_batch_render_3dview(bpy.types.Panel):
 	
 	@classmethod
 	def poll(cls, context):
-		# Reuse the poll method from BATCH_PT_batch_render
-		return BATCH_PT_batch_render.poll(context)
+		# Reuse the poll method from RENDERKIT_PT_batch_render
+		return RENDERKIT_PT_batch_render.poll(context)
 	
 	def draw(self, context):
-		# Reuse the draw method from BATCH_PT_batch_render
-		BATCH_PT_batch_render.draw(self, context)
+		# Reuse the draw method from RENDERKIT_PT_batch_render
+		RENDERKIT_PT_batch_render.draw(self, context)
 
 ###########################################################################
 # Menu UI rendering class
@@ -737,7 +727,7 @@ def render_batch_menu_item(self,context):
 	try:
 		if context.preferences.addons[__package__].preferences.batch_enable:
 			layout = self.layout
-			layout.operator(batch_render_start.bl_idname, text="Render Batch", icon='RENDER_STILL')
+			layout.operator(RENDERKIT_OT_batch_render_start.bl_idname, text="Render Batch", icon='RENDER_STILL')
 	except Exception as exc:
 		print(str(exc) + " Render Kit | Error in Topbar Mt Render when adding to menu")
 
@@ -749,10 +739,10 @@ def render_batch_menu_item(self,context):
 # •Registration function
 # •Unregistration function
 
-classes = [batch_render_start, batch_image_target, batch_camera_update, BATCH_PT_batch_render]
+classes = [RENDERKIT_OT_batch_render_start, RENDERKIT_OT_batch_image_target, RENDERKIT_OT_batch_camera_update, RENDERKIT_PT_batch_render]
 
 # Registered from the tab category set in the extension preferences
-panels = [BATCH_PT_batch_render_3dview]
+panels = [RENDERKIT_PT_batch_render_3dview]
 
 def register():
 	# Register classes
@@ -775,6 +765,3 @@ def unregister():
 	# Deregister classes
 	for cls in reversed(classes):
 		bpy.utils.unregister_class(cls)
-
-if __package__ == "__main__":
-	register()

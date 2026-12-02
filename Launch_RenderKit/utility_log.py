@@ -5,7 +5,7 @@ import bpy
 import os
 
 # Local imports
-from .utility_time import secondsToReadable, readableToSeconds
+from .utility_time import seconds_to_readable, readable_to_seconds
 
 def save_log(render_time=-1.0):
 	prefs = bpy.context.preferences.addons[__package__].preferences
@@ -24,7 +24,7 @@ def save_log(render_time=-1.0):
 	if os.path.exists(logpath):
 		with open(logpath) as filein:
 			logtime = filein.read().replace(logtitle, '')
-			logtime = readableToSeconds(logtime)
+			logtime = readable_to_seconds(logtime)
 	# Create log file directory location if it doesn't exist
 	elif not os.path.exists(os.path.dirname(logpath)): # Safety net just in case a folder was included in the file name entry
 		os.makedirs(os.path.dirname(logpath))
@@ -33,7 +33,7 @@ def save_log(render_time=-1.0):
 	logtime += float(render_time)
 	
 	# Convert seconds into formatted string
-	logtime = secondsToReadable(logtime)
+	logtime = seconds_to_readable(logtime)
 	
 	# Write log file
 	with open(logpath, 'w') as fileout:

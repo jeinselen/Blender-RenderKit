@@ -9,7 +9,7 @@ import requests
 import subprocess
 
 # Variables
-from .render_variables import replaceVariables
+from .render_variables import replace_variables
 
 # Network timeout (seconds) for notification services so that slow or unreachable
 # servers don't block the sending thread indefinitely
@@ -22,7 +22,7 @@ NOTIFICATION_TIMEOUT = 20
 # •Send Pushover notification
 # •Speak audible message
 #
-# Message strings are built on the main thread (replaceVariables reads bpy data)
+# Message strings are built on the main thread (replace_variables reads bpy data)
 # Blocking network sends run on a separate thread so network issues don't freeze Blender
 
 def render_notifications(scene, render_time=-1.0):
@@ -36,8 +36,8 @@ def render_notifications(scene, render_time=-1.0):
 			pushover_config = {
 				"app": prefs.pushover_app,
 				"key": prefs.pushover_key,
-				"subject": replaceVariables(scene, prefs.pushover_subject, render_time=render_time),
-				"message": replaceVariables(scene, prefs.pushover_message, render_time=render_time),
+				"subject": replace_variables(scene, prefs.pushover_subject, render_time=render_time),
+				"message": replace_variables(scene, prefs.pushover_message, render_time=render_time),
 			}
 			threading.Thread(target=send_pushover, args=(pushover_config,), daemon=True).start()
 		
@@ -45,7 +45,7 @@ def render_notifications(scene, render_time=-1.0):
 		# Re-check voice location just to be extra-sure (otherwise this is only checked when the add-on is first enabled)
 		prefs.check_voice_location()
 		if prefs.voice_exists and prefs.voice_enable:
-			message = replaceVariables(scene, prefs.voice_message, render_time=render_time)
+			message = replace_variables(scene, prefs.voice_message, render_time=render_time)
 			voice_say(message)
 
 
@@ -61,7 +61,7 @@ def send_pushover(config):
 		}, timeout=NOTIFICATION_TIMEOUT)
 		if r.status_code == 200:
 			print(r.text)
-		if r.status_code == 500:
+		elif r.status_code == 500:
 			print('Error in Render Kit Notifications: Pushover notification service unavailable')
 			print(r.text)
 		else:

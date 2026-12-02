@@ -10,20 +10,20 @@ import platform
 from re import sub, compile
 
 # Internal imports
-from .utility_time import secondsToStrings
+from .utility_time import seconds_to_strings
 from . import utility_panel
 
 # Replace characters that are unsafe in file paths, Windows is the most limited (< > : " / \ | ? *)
-def sanitiseName(name):
+def sanitise_name(name):
 	return sub(r'[<>:"/\\\|?*]+', "-", name)
 
 # Matches {marker} and {marker:...} tokens after unescaping (single braces)
 # Group 1 is the raw spec after the first colon (or None for a bare {marker})
-markerToken = compile(r'\{marker(?::([^}]*))?\}')
+MARKER_TOKEN = compile(r'\{marker(?::([^}]*))?\}')
 
 # Available variables
 # Includes both headers (string starting with "title,") and variables (string with brackets, commas segment multi-variable lines)
-variableArray = ["title,Project,SCENE_DATA",
+VARIABLE_ARRAY = ["title,Project,SCENE_DATA",
 					"{{project}}", "{{scene}}", "{{viewlayer}}", "{{collection}}", "{{camera}}", "{{item}}", "{{material}}", "{{node}}", "{{socket}}", "{{marker}}",
 				"title,Image,NODE_COMPOSITING",
 					"{{display}}", "{{space}}", "{{look}}", "{{exposure}}", "{{gamma}}", "{{curves}}", "{{balance}}", "{{compositing}}",
@@ -37,7 +37,7 @@ variableArray = ["title,Project,SCENE_DATA",
 
 # Available values
 # Includes both headers (string starting with "title,") and value properties (string with brackets)
-valueArray =   ["title,Scene,SCENE_DATA",
+VALUE_ARRAY =   ["title,Scene,SCENE_DATA",
 					"{{s0}}", "{{s1}}", "{{s2}}", "{{s3}}", "{{s4}}", "{{s5}}", "{{s6}}", "{{s7}}", "{{s8}}", "{{s9}}",
 				"title,View Layer,RENDERLAYERS",
 					"{{v0}}", "{{v1}}", "{{v2}}", "{{v3}}", "{{v4}}", "{{v5}}", "{{v6}}", "{{v7}}", "{{v8}}", "{{v9}}",
@@ -47,7 +47,7 @@ valueArray =   ["title,Scene,SCENE_DATA",
 #					"{{m0}}", "{{m1}}", "{{m2}}", "{{m3}}", "{{m4}}", "{{m5}}", "{{m6}}", "{{m7}}", "{{m8}}", "{{m9}}",
 				]
 
-valueName = "RenderKit_Value_"
+VALUE_NAME = "RenderKit_Value_"
 
 
 
@@ -60,7 +60,7 @@ valueName = "RenderKit_Value_"
 # 	•keywords/filter can be stacked in any order; if multiple filters are given, the last one wins
 # Data reads only (marker.frame/.camera/.name) — no operators or context access
 
-def resolveMarker(scene, scene_frame, spec):
+def resolve_marker(scene, scene_frame, spec):
 	marker_next = False
 	marker_cam = False
 	marker_contains = ''
@@ -94,7 +94,7 @@ def resolveMarker(scene, scene_frame, spec):
 	# Strip the filter string from the resulting marker name (only first occurrence in name)
 	if marker_contains and nearest_name != 'none':
 		nearest_name = nearest_name.replace(marker_contains, '', 1)
-	return sanitiseName(nearest_name)
+	return sanitise_name(nearest_name)
 
 
 
@@ -104,7 +104,7 @@ def resolveMarker(scene, scene_frame, spec):
 # 	•Replaces {duration}{rtime}{rH}{rM}{rS} only if valid 0.0+ float is provided
 # 	•Replaces {serial} only if valid 0+ integer is provided
 
-def replaceVariables(scene, string, render_time=-1.0, serial=-1, socket=''):
+def replace_variables(scene, string, render_time=-1.0, serial=-1, socket=''):
 	# Resolve the render engine without depending on bpy.context to help prevent potential access errors
 	render_engine = scene.render.engine
 	
@@ -116,151 +116,151 @@ def replaceVariables(scene, string, render_time=-1.0, serial=-1, socket=''):
 	if view_layer is None or view_layer.id_data is not scene:
 		view_layer = scene.view_layers[0] if len(scene.view_layers) else None
 	
-	settings = scene.render_kit_settings
+	settings = scene.renderkit_settings
 	
 	# Get render engine feature sets
 	if render_engine == 'BLENDER_WORKBENCH':
-		renderEngine = 'Workbench'
-		renderDevice = 'GPU'
-		renderSamples = scene.display.render_aa
-		renderFeatures = scene.display.shading.light.title().replace("Matcap", "MatCap") + '+' + scene.display.shading.color_type.title()
+		engine_name = 'Workbench'
+		render_device = 'GPU'
+		render_samples = scene.display.render_aa
+		render_features = scene.display.shading.light.title().replace("Matcap", "MatCap") + '+' + scene.display.shading.color_type.title()
 	
 	elif render_engine == 'HYDRA_STORM':
-		renderEngine = 'HydraStorm'
-		renderDevice = 'GPU'
-		renderSamples = str(scene.hydra_storm.final.max_lights)
-		renderFeatures = str(scene.hydra_storm.final.volume_raymarching_step_size) + '+' + str(scene.hydra_storm.final.volume_raymarching_step_size_lighting) + '+' + str(scene.hydra_storm.final.volume_max_texture_memory_per_field)
+		engine_name = 'HydraStorm'
+		render_device = 'GPU'
+		render_samples = str(scene.hydra_storm.final.max_lights)
+		render_features = str(scene.hydra_storm.final.volume_raymarching_step_size) + '+' + str(scene.hydra_storm.final.volume_raymarching_step_size_lighting) + '+' + str(scene.hydra_storm.final.volume_max_texture_memory_per_field)
 	
 	elif render_engine in ('BLENDER_EEVEE', 'BLENDER_EEVEE_NEXT'):
-		renderEngine = 'Eevee'
-		renderDevice = 'GPU'
+		engine_name = 'Eevee'
+		render_device = 'GPU'
 		
 		# General features
-		renderSamples = str(scene.eevee.taa_render_samples)
+		render_samples = str(scene.eevee.taa_render_samples)
 		if getattr(scene.eevee, 'time_limit', 0) > 0:
-			renderSamples += '+' + str("%.2f" % scene.eevee.time_limit) + 's'
+			render_samples += '+' + str("%.2f" % scene.eevee.time_limit) + 's'
 		if scene.eevee.use_shadows:
-			renderSamples += '+Shadows'
-			renderSamples += '+' + str(scene.eevee.shadow_ray_count)
-			renderSamples += '+' + str(scene.eevee.shadow_step_count)
+			render_samples += '+Shadows'
+			render_samples += '+' + str(scene.eevee.shadow_ray_count)
+			render_samples += '+' + str(scene.eevee.shadow_step_count)
 			if scene.eevee.use_volumetric_shadows:
-				renderSamples += '+VolumeShadows'
-				renderSamples += '+' + str(scene.eevee.volumetric_shadow_samples)
-				renderSamples += '+' + str(scene.eevee.shadow_resolution_scale)
-		renderSamples += '+Volumes+' + str(scene.eevee.volumetric_tile_size)
-		renderSamples += '+' + str(scene.eevee.volumetric_samples)
-		renderSamples += '+' + str("%.2f" % scene.eevee.volumetric_sample_distribution)
-		renderSamples += '+' + str(scene.eevee.volumetric_ray_depth)
-		renderSamples += '+DOF+' + str("%.2f" % scene.eevee.bokeh_max_size) + 'px'
-		renderSamples += '+' + str("%.2f" % scene.eevee.bokeh_threshold)
-		renderSamples += '+' + str("%.2f" % scene.eevee.bokeh_neighbor_max)
+				render_samples += '+VolumeShadows'
+				render_samples += '+' + str(scene.eevee.volumetric_shadow_samples)
+				render_samples += '+' + str(scene.eevee.shadow_resolution_scale)
+		render_samples += '+Volumes+' + str(scene.eevee.volumetric_tile_size)
+		render_samples += '+' + str(scene.eevee.volumetric_samples)
+		render_samples += '+' + str("%.2f" % scene.eevee.volumetric_sample_distribution)
+		render_samples += '+' + str(scene.eevee.volumetric_ray_depth)
+		render_samples += '+DOF+' + str("%.2f" % scene.eevee.bokeh_max_size) + 'px'
+		render_samples += '+' + str("%.2f" % scene.eevee.bokeh_threshold)
+		render_samples += '+' + str("%.2f" % scene.eevee.bokeh_neighbor_max)
 		if scene.eevee.use_bokeh_jittered:
-			renderSamples += '+JC+' + str("%.2f" % scene.eevee.bokeh_overblur)
+			render_samples += '+JC+' + str("%.2f" % scene.eevee.bokeh_overblur)
 		if scene.render.use_motion_blur:
-			renderSamples += '+MB+' + scene.render.motion_blur_position
-			renderSamples += '+' + str("%.2f" % scene.render.motion_blur_shutter)
-			renderSamples += '+' + str("%.2f" % scene.eevee.motion_blur_depth_scale)
-			renderSamples += '+' + str(scene.eevee.motion_blur_max) + 'px'
-			renderSamples += '+' + str(scene.eevee.motion_blur_steps)
+			render_samples += '+MB+' + scene.render.motion_blur_position
+			render_samples += '+' + str("%.2f" % scene.render.motion_blur_shutter)
+			render_samples += '+' + str("%.2f" % scene.eevee.motion_blur_depth_scale)
+			render_samples += '+' + str(scene.eevee.motion_blur_max) + 'px'
+			render_samples += '+' + str(scene.eevee.motion_blur_steps)
 		if scene.render.use_simplify:
-			renderSamples += '+Simplify'
+			render_samples += '+Simplify'
 		if scene.render.use_high_quality_normals:
-			renderSamples += '+HQN'
+			render_samples += '+HQN'
 		
 		# Raytracing specific features
 		if scene.eevee.use_raytracing:
-			renderFeatures = 'RT'
-			renderFeatures += '+' + str(scene.eevee.ray_tracing_method)
-			renderFeatures += '+' + str(scene.eevee.ray_tracing_options.resolution_scale)
-			renderFeatures += '+' + str("%.2f" % scene.eevee.ray_tracing_options.screen_trace_quality)
-			renderFeatures += '+' + str("%.2f" % scene.eevee.ray_tracing_options.screen_trace_thickness) + 'm'
+			render_features = 'RT'
+			render_features += '+' + str(scene.eevee.ray_tracing_method)
+			render_features += '+' + str(scene.eevee.ray_tracing_options.resolution_scale)
+			render_features += '+' + str("%.2f" % scene.eevee.ray_tracing_options.screen_trace_quality)
+			render_features += '+' + str("%.2f" % scene.eevee.ray_tracing_options.screen_trace_thickness) + 'm'
 			if scene.eevee.ray_tracing_options.use_denoise:
-				renderFeatures += '+DN'
-				renderFeatures += '+DS' if scene.eevee.ray_tracing_options.denoise_spatial else ''
-				renderFeatures += '+DT' if scene.eevee.ray_tracing_options.denoise_temporal else ''
-				renderFeatures += '+DB' if scene.eevee.ray_tracing_options.denoise_bilateral else ''
+				render_features += '+DN'
+				render_features += '+DS' if scene.eevee.ray_tracing_options.denoise_spatial else ''
+				render_features += '+DT' if scene.eevee.ray_tracing_options.denoise_temporal else ''
+				render_features += '+DB' if scene.eevee.ray_tracing_options.denoise_bilateral else ''
 			if scene.eevee.use_fast_gi:
-				renderFeatures += '+FastGI'
-				renderFeatures += '+' + str("%.2f" % scene.eevee.ray_tracing_options.trace_max_roughness)
-				renderFeatures += '+' + str(scene.eevee.fast_gi_method)
-				renderFeatures += '+' + str(scene.eevee.fast_gi_resolution)
-				renderFeatures += '+' + str(scene.eevee.fast_gi_ray_count)
-				renderFeatures += '+' + str(scene.eevee.fast_gi_step_count)
-				renderFeatures += '+' + str("%.2f" % scene.eevee.fast_gi_quality)
-				renderFeatures += '+' + str("%.2f" % scene.eevee.fast_gi_distance) + 'm'
-				renderFeatures += '+' + str("%.2f" % scene.eevee.fast_gi_thickness_near) + 'm'
-				renderFeatures += '+' + str("%.2f" % scene.eevee.fast_gi_bias)
+				render_features += '+FastGI'
+				render_features += '+' + str("%.2f" % scene.eevee.ray_tracing_options.trace_max_roughness)
+				render_features += '+' + str(scene.eevee.fast_gi_method)
+				render_features += '+' + str(scene.eevee.fast_gi_resolution)
+				render_features += '+' + str(scene.eevee.fast_gi_ray_count)
+				render_features += '+' + str(scene.eevee.fast_gi_step_count)
+				render_features += '+' + str("%.2f" % scene.eevee.fast_gi_quality)
+				render_features += '+' + str("%.2f" % scene.eevee.fast_gi_distance) + 'm'
+				render_features += '+' + str("%.2f" % scene.eevee.fast_gi_thickness_near) + 'm'
+				render_features += '+' + str("%.2f" % scene.eevee.fast_gi_bias)
 		else:
-			renderFeatures = 'NoRT'
+			render_features = 'NoRT'
 	
 	elif render_engine == 'CYCLES':
-		renderEngine = 'Cycles'
-		renderDevice = scene.cycles.device
+		engine_name = 'Cycles'
+		render_device = scene.cycles.device
 		# Add compute device type if GPU is enabled
-		# if renderDevice == "GPU":
-			# renderDevice += '_' + bpy.context.preferences.addons["cycles"].preferences.compute_device_type
-		renderSamples = str(round(scene.cycles.adaptive_threshold, 4)) + '+' + str(scene.cycles.samples) + '+' + str(scene.cycles.adaptive_min_samples)
-		renderFeatures = str(scene.cycles.max_bounces) + '+' + str(scene.cycles.diffuse_bounces) + '+' + str(scene.cycles.glossy_bounces) + '+' + str(scene.cycles.transmission_bounces) + '+' + str(scene.cycles.volume_bounces) + '+' + str(scene.cycles.transparent_max_bounces)
+		# if render_device == "GPU":
+			# render_device += '_' + bpy.context.preferences.addons["cycles"].preferences.compute_device_type
+		render_samples = str(round(scene.cycles.adaptive_threshold, 4)) + '+' + str(scene.cycles.samples) + '+' + str(scene.cycles.adaptive_min_samples)
+		render_features = str(scene.cycles.max_bounces) + '+' + str(scene.cycles.diffuse_bounces) + '+' + str(scene.cycles.glossy_bounces) + '+' + str(scene.cycles.transmission_bounces) + '+' + str(scene.cycles.volume_bounces) + '+' + str(scene.cycles.transparent_max_bounces)
 	
 	elif render_engine == 'RPR':
-		renderEngine = 'ProRender'
+		engine_name = 'ProRender'
 		# Compile array of enabled devices
-		renderDevicesArray = []
+		render_devices_array = []
 		if bpy.context.preferences.addons["rprblender"].preferences.settings.final_devices.cpu_state:
-			renderDevicesArray.append('CPU')
+			render_devices_array.append('CPU')
 		for gpu in bpy.context.preferences.addons["rprblender"].preferences.settings.final_devices.available_gpu_states:
 			if gpu:
-				renderDevicesArray.append('GPU')
-		renderDevice = 'none' if len(renderDevicesArray) == 0 else '+'.join(renderDevicesArray)
-		renderSamples = str(scene.rpr.limits.min_samples) + '+' + str(scene.rpr.limits.max_samples) + '+' + str(round(scene.rpr.limits.noise_threshold, 4))
-		renderFeatures = str(scene.rpr.max_ray_depth) + '+' + str(scene.rpr.diffuse_depth) + '+' + str(scene.rpr.glossy_depth) + '+' + str(scene.rpr.refraction_depth) + '+' + str(scene.rpr.glossy_refraction_depth) + '+' + str(scene.rpr.shadow_depth)
+				render_devices_array.append('GPU')
+		render_device = 'none' if len(render_devices_array) == 0 else '+'.join(render_devices_array)
+		render_samples = str(scene.rpr.limits.min_samples) + '+' + str(scene.rpr.limits.max_samples) + '+' + str(round(scene.rpr.limits.noise_threshold, 4))
+		render_features = str(scene.rpr.max_ray_depth) + '+' + str(scene.rpr.diffuse_depth) + '+' + str(scene.rpr.glossy_depth) + '+' + str(scene.rpr.refraction_depth) + '+' + str(scene.rpr.glossy_refraction_depth) + '+' + str(scene.rpr.shadow_depth)
 	
 	elif render_engine == 'LUXCORE':
-		renderEngine = 'LuxCore'
-		renderDevice = 'CPU' if scene.luxcore.config.device == 'CPU' else 'GPU'
+		engine_name = 'LuxCore'
+		render_device = 'CPU' if scene.luxcore.config.device == 'CPU' else 'GPU'
 		# Samples returns the halt conditions for time, samples, and/or noise threshold
-		renderSamples = ''
+		render_samples = ''
 		if scene.luxcore.halt.use_time:
-			renderSamples += str(scene.luxcore.halt.time) + 's'
+			render_samples += str(scene.luxcore.halt.time) + 's'
 		if scene.luxcore.halt.use_samples:
-			if len(renderSamples) > 0:
-				renderSamples += '+'
-			renderSamples += str(scene.luxcore.halt.samples)
+			if len(render_samples) > 0:
+				render_samples += '+'
+			render_samples += str(scene.luxcore.halt.samples)
 		if scene.luxcore.halt.use_noise_thresh:
-			if len(renderSamples) > 0:
-				renderSamples += '+'
-			renderSamples += str(scene.luxcore.halt.noise_thresh) + '+' + str(scene.luxcore.halt.noise_thresh_warmup) + '+' + str(scene.luxcore.halt.noise_thresh_step)
+			if len(render_samples) > 0:
+				render_samples += '+'
+			render_samples += str(scene.luxcore.halt.noise_thresh) + '+' + str(scene.luxcore.halt.noise_thresh_warmup) + '+' + str(scene.luxcore.halt.noise_thresh_step)
 		# Features include the number of paths or bounces (depending on engine selected) and denoising if enabled
 		if scene.luxcore.config.engine == 'PATH':
-			renderEngine += '-Path'
-			renderFeatures = str(scene.luxcore.config.path.depth_total) + '+' + str(scene.luxcore.config.path.depth_diffuse) + '+' + str(scene.luxcore.config.path.depth_glossy) + '+' + str(scene.luxcore.config.path.depth_specular)
+			engine_name += '-Path'
+			render_features = str(scene.luxcore.config.path.depth_total) + '+' + str(scene.luxcore.config.path.depth_diffuse) + '+' + str(scene.luxcore.config.path.depth_glossy) + '+' + str(scene.luxcore.config.path.depth_specular)
 		else:
-			renderEngine += '-Bidir'
-			renderFeatures = str(scene.luxcore.config.bidir_path_maxdepth) + '+' + str(scene.luxcore.config.bidir_light_maxdepth)
+			engine_name += '-Bidir'
+			render_features = str(scene.luxcore.config.bidir_path_maxdepth) + '+' + str(scene.luxcore.config.bidir_light_maxdepth)
 		if scene.luxcore.denoiser.enabled:
-			renderFeatures += '+' + str(scene.luxcore.denoiser.type)
+			render_features += '+' + str(scene.luxcore.denoiser.type)
 	
 	else:
-		renderEngine = render_engine
-		renderDevice = 'unknown'
-		renderSamples = 'unknown'
-		renderFeatures = 'unknown'
+		engine_name = render_engine
+		render_device = 'unknown'
+		render_samples = 'unknown'
+		render_features = 'unknown'
 	
 	# Get conditional project variables Item > Material > Node
-	projectItem = projectMaterial = projectNode = 'none'
+	project_item = project_material = project_node = 'none'
 	if view_layer and view_layer.objects.active:
 		# Set active object
 		obj = view_layer.objects.active
 		
 		# Set active object name
-		projectItem = sanitiseName(obj.name)
+		project_item = sanitise_name(obj.name)
 		
 		if obj.active_material:
 			# Set active material
 			mat = obj.active_material
 			
 			# Set active material slot name
-			projectMaterial = sanitiseName(mat.name)
+			project_material = sanitise_name(mat.name)
 			
 			if mat.use_nodes and mat.node_tree.nodes.active:
 				# Set active node tree node
@@ -268,28 +268,28 @@ def replaceVariables(scene, string, render_time=-1.0, serial=-1, socket=''):
 				
 				# Node label (if set)
 				if len(node.label) > 0:
-					projectNode = node.label
+					project_node = node.label
 				# Specific node types
 				elif node.type == 'TEX_IMAGE' and node.image:
-					projectNode = node.image.name
+					project_node = node.image.name
 				elif node.type == 'UVMAP':
-					projectNode = node.uv_map
+					project_node = node.uv_map
 				elif node.type == 'GROUP':
-					projectNode = node.node_tree.name
+					project_node = node.node_tree.name
 				elif node.type == 'MATH' or node.type == 'VECT_MATH':
-					projectNode = node.operation.replace("_", " ").title().replace(" ", "_")
+					project_node = node.operation.replace("_", " ").title().replace(" ", "_")
 				# Fallback (node name)
 				else:
-					projectNode = node.name.replace(" ", "_")
+					project_node = node.name.replace(" ", "_")
 				# Spaces are replaced with underscores only for the two naming options that are not user-defined
-				projectNode = sanitiseName(projectNode)
+				project_node = sanitise_name(project_node)
 	
 	# Set node name to the Batch Render Target if active and available
-	if settings.batch_active and settings.batch_type == 'imgs' and bpy.data.materials.get(settings.batch_images_material) and bpy.data.materials[settings.batch_images_material].node_tree.nodes.get(settings.batch_images_node):
-		projectNode = bpy.data.materials[settings.batch_images_material].node_tree.nodes.get(settings.batch_images_node).image.name
+	if settings.batch_active and settings.batch_type == 'IMAGES' and bpy.data.materials.get(settings.batch_images_material) and bpy.data.materials[settings.batch_images_material].node_tree.nodes.get(settings.batch_images_node):
+		project_node = bpy.data.materials[settings.batch_images_material].node_tree.nodes.get(settings.batch_images_node).image.name
 	
 	# Remove file extension from image node names (this could be unhelpful when comparing renders with .psd versus .jpg texture sources)
-	projectNode = sub(r'\.\w{3,4}$', '', projectNode)
+	project_node = sub(r'\.\w{3,4}$', '', project_node)
 	
 	# Get current frame
 	scene_frame = scene.frame_current
@@ -307,10 +307,10 @@ def replaceVariables(scene, string, render_time=-1.0, serial=-1, socket=''):
 	
 	
 	# Project variables
-	string = string.replace("{project}", sanitiseName(os.path.splitext(os.path.basename(bpy.data.filepath))[0]))
-	string = string.replace("{scene}", sanitiseName(scene.name))
+	string = string.replace("{project}", sanitise_name(os.path.splitext(os.path.basename(bpy.data.filepath))[0]))
+	string = string.replace("{scene}", sanitise_name(scene.name))
 	if view_layer:
-		string = string.replace("{viewlayer}", sanitiseName(view_layer.name))
+		string = string.replace("{viewlayer}", sanitise_name(view_layer.name))
 	# Active collection fallback if bpy.context is unavailable inside a handler
 	if len(settings.batch_collection_name) > 0:
 		collection_name = settings.batch_collection_name
@@ -319,29 +319,29 @@ def replaceVariables(scene, string, render_time=-1.0, serial=-1, socket=''):
 			collection_name = bpy.context.collection.name
 		except (AttributeError, RuntimeError):
 			collection_name = scene.collection.name
-	string = string.replace("{collection}", sanitiseName(collection_name))
-	string = string.replace("{camera}", sanitiseName(scene.camera.name) if scene.camera else 'none')
+	string = string.replace("{collection}", sanitise_name(collection_name))
+	string = string.replace("{camera}", sanitise_name(scene.camera.name) if scene.camera else 'none')
 	string = string.replace("{object}", "{item}") # Alternate variable naming convention
-	string = string.replace("{item}", projectItem)
-	string = string.replace("{material}", projectMaterial)
-	string = string.replace("{node}", projectNode)
+	string = string.replace("{item}", project_item)
+	string = string.replace("{material}", project_material)
+	string = string.replace("{node}", project_node)
 	if len(socket) > 0: # Only enabled if a value is supplied
-		string = string.replace("{socket}", sanitiseName(str(socket)))
+		string = string.replace("{socket}", sanitise_name(str(socket)))
 	if len(scene.timeline_markers) > 0: # Only enabled if one or more timeline markers exist
-		string = markerToken.sub(lambda mt: resolveMarker(scene, scene_frame, mt.group(1)), string)
+		string = MARKER_TOKEN.sub(lambda mt: resolve_marker(scene, scene_frame, mt.group(1)), string)
 	
 	
 	
 	# Image variables
-	sceneOverride = scene.render.image_settings if scene.render.image_settings.color_management == "OVERRIDE" else scene
-	string = string.replace("{display}", sceneOverride.display_settings.display_device.replace(" ", "").replace(".", ""))
-	string = string.replace("{space}", sceneOverride.view_settings.view_transform.replace(" ", ""))
-	string = string.replace("{look}", sceneOverride.view_settings.look.replace(" ", "").replace("AgX-", "").replace("FalseColor-", ""))
-	string = string.replace("{exposure}", str(sceneOverride.view_settings.exposure))
-	string = string.replace("{gamma}", str(sceneOverride.view_settings.gamma))
-	string = string.replace("{curves}", "Curves" if sceneOverride.view_settings.use_curve_mapping else "off")
-	if sceneOverride.view_settings.use_white_balance:
-		string = string.replace("{balance}", f"{int(sceneOverride.view_settings.white_balance_temperature)}K+{int(sceneOverride.view_settings.white_balance_tint)}".replace("+-", "-"))
+	scene_override = scene.render.image_settings if scene.render.image_settings.color_management == "OVERRIDE" else scene
+	string = string.replace("{display}", scene_override.display_settings.display_device.replace(" ", "").replace(".", ""))
+	string = string.replace("{space}", scene_override.view_settings.view_transform.replace(" ", ""))
+	string = string.replace("{look}", scene_override.view_settings.look.replace(" ", "").replace("AgX-", "").replace("FalseColor-", ""))
+	string = string.replace("{exposure}", str(scene_override.view_settings.exposure))
+	string = string.replace("{gamma}", str(scene_override.view_settings.gamma))
+	string = string.replace("{curves}", "Curves" if scene_override.view_settings.use_curve_mapping else "off")
+	if scene_override.view_settings.use_white_balance:
+		string = string.replace("{balance}", f"{int(scene_override.view_settings.white_balance_temperature)}K+{int(scene_override.view_settings.white_balance_tint)}".replace("+-", "-"))
 	else:
 		string = string.replace("{balance}", "off")
 	string = string.replace("{compositing}", "Compositing" if scene.render.use_compositing else "off")
@@ -349,13 +349,13 @@ def replaceVariables(scene, string, render_time=-1.0, serial=-1, socket=''):
 	
 	
 	# Rendering variables
-	string = string.replace("{engine}", renderEngine)
-	string = string.replace("{device}", renderDevice)
-	string = string.replace("{samples}", renderSamples)
-	string = string.replace("{features}", renderFeatures)
+	string = string.replace("{engine}", engine_name)
+	string = string.replace("{device}", render_device)
+	string = string.replace("{samples}", render_samples)
+	string = string.replace("{features}", render_features)
 	if float(render_time) >= 0.0: # Only enabled if a zero or positive value is supplied
 		string = string.replace("{duration}", str(render_time) + 's')
-		rH, rM, rS = secondsToStrings(render_time)
+		rH, rM, rS = seconds_to_strings(render_time)
 		string = string.replace("{rtime}", rH + '-' + rM + '-' + rS)
 		string = string.replace("{rH}", rH)
 		string = string.replace("{rM}", rM)
@@ -407,7 +407,7 @@ def replaceVariables(scene, string, render_time=-1.0, serial=-1, socket=''):
 	def get_property_value(match):
 		try:
 			kind = match.group(1)
-			property = f"{valueName}{match.group(2)}"
+			property = f"{VALUE_NAME}{match.group(2)}"
 			if kind == 's' and property in scene:
 				value = scene[property]
 			elif kind == 'v' and view_layer is not None and property in view_layer:
@@ -420,7 +420,7 @@ def replaceVariables(scene, string, render_time=-1.0, serial=-1, socket=''):
 				value = 'none'
 		except Exception:
 			value = 'none'
-		return sanitiseName(f"{value}")
+		return sanitise_name(f"{value}")
 	string = sub(property_pattern, get_property_value, string)
 	
 	
@@ -433,10 +433,10 @@ def replaceVariables(scene, string, render_time=-1.0, serial=-1, socket=''):
 ###########################################################################
 # Copy string to clipboard
 
-class CopyVariableToClipboard(bpy.types.Operator):
+class RENDERKIT_OT_variable_copy(bpy.types.Operator):
 	"""Copy variable to the clipboard"""
 	bl_label = "Copy to clipboard"
-	bl_idname = "ed.autosave_render_copy_to_clipboard"
+	bl_idname = "renderkit.variable_copy"
 	bl_options = {'REGISTER', 'INTERNAL'}
 	
 	string: bpy.props.StringProperty()
@@ -467,10 +467,10 @@ class CopyVariableToClipboard(bpy.types.Operator):
 # •Add variable list button and serial input at the top of the Compositing workspace > Node tab > Properties panel
 
 # Variable popup panel UI
-class VariablePopup(bpy.types.Operator):
+class RENDERKIT_OT_variables_popup(bpy.types.Operator):
 	"""List of the available variables"""
 	bl_label = "Variables"
-	bl_idname = "ed.render_kit_variables_popup"
+	bl_idname = "renderkit.variables_popup"
 	bl_options = {'REGISTER', 'INTERNAL'}
 	
 	postrender: bpy.props.BoolProperty(default=False)
@@ -491,7 +491,7 @@ class VariablePopup(bpy.types.Operator):
 	def draw(self, context):
 		layout = self.layout
 		grid = self.layout.grid_flow(row_major=True, columns = 5, even_columns = True, even_rows = True)
-		for item in variableArray:
+		for item in VARIABLE_ARRAY:
 			# Display headers
 			if item.startswith('title,'):
 				x = item.split(',')
@@ -502,21 +502,21 @@ class VariablePopup(bpy.types.Operator):
 				if ',' in item:
 					subrow = col.row(align = True)
 					for subitem in item.split(','):
-						ops = subrow.operator(CopyVariableToClipboard.bl_idname, text=subitem, emboss=False)
+						ops = subrow.operator(RENDERKIT_OT_variable_copy.bl_idname, text=subitem, emboss=False)
 						ops.string = subitem
 						ops.close = self.autoclose
 				else:
-					ops = col.operator(CopyVariableToClipboard.bl_idname, text=item, emboss=False)
+					ops = col.operator(RENDERKIT_OT_variable_copy.bl_idname, text=item, emboss=False)
 					ops.string = item
 					ops.close = self.autoclose
 		layout.label(text='Click a variable to copy it to the clipboard', icon="COPYDOWN") # COPYDOWN PASTEDOWN
 
 
 
-class RenderKit_Property_Add(bpy.types.Operator):
+class RENDERKIT_OT_value_add(bpy.types.Operator):
 	"""Add custom property to the specified target"""
 	bl_label = "Add Property"
-	bl_idname = "ed.renderkit_property_add"
+	bl_idname = "renderkit.value_add"
 	bl_options = {'REGISTER', 'INTERNAL'}
 	
 	target_type: bpy.props.StringProperty()
@@ -557,7 +557,7 @@ def draw_value_ui(self, context, layout, popup = False, column_count = 1):
 	# Set first-property tracker to ensure just one "add property" button is added to each column
 	property_first = False
 	
-	for item in valueArray:
+	for item in VALUE_ARRAY:
 		
 		# Display headers
 		if item.startswith('title,'):
@@ -601,7 +601,7 @@ def draw_value_ui(self, context, layout, popup = False, column_count = 1):
 			number = sub("\\D", "", item)
 			
 			# Define the property name
-			property_name = f"{valueName}{number}"
+			property_name = f"{VALUE_NAME}{number}"
 			
 			# Check for existing property
 			if property_name in target:
@@ -614,7 +614,7 @@ def draw_value_ui(self, context, layout, popup = False, column_count = 1):
 				label_row.alignment = 'RIGHT'
 				
 				# Copy variable name button
-				ops = label_row.operator(CopyVariableToClipboard.bl_idname, text=item, emboss=False)
+				ops = label_row.operator(RENDERKIT_OT_variable_copy.bl_idname, text=item, emboss=False)
 				ops.string = item
 				if popup:
 					ops.close = self.autoclose
@@ -645,7 +645,7 @@ def draw_value_ui(self, context, layout, popup = False, column_count = 1):
 				row = col.row()
 				
 				# Add property button
-				prop = row.operator(RenderKit_Property_Add.bl_idname, text="Add property variable", icon='ADD', emboss=True)
+				prop = row.operator(RENDERKIT_OT_value_add.bl_idname, text="Add property variable", icon='ADD', emboss=True)
 				prop.target_name = target_name
 				prop.target_type = target_type
 				prop.prop_name = property_name
@@ -656,10 +656,10 @@ def draw_value_ui(self, context, layout, popup = False, column_count = 1):
 
 
 # Value editing popup panel
-class ValuePopup(bpy.types.Operator):
+class RENDERKIT_OT_values_popup(bpy.types.Operator):
 	"""List of the available value properties"""
 	bl_label = "Values"
-	bl_idname = "ed.renderkit_values_popup"
+	bl_idname = "renderkit.values_popup"
 	bl_options = {'REGISTER', 'INTERNAL'}
 	
 	autoclose: bpy.props.BoolProperty(default=True)
@@ -683,8 +683,8 @@ class ValuePopup(bpy.types.Operator):
 
 
 # Value editing 3D View panel
-class RENDER_PT_value_editor_3dview(bpy.types.Panel):
-	bl_idname = "RENDER_PT_value_editor_3dview"
+class RENDERKIT_PT_value_editor_3dview(bpy.types.Panel):
+	bl_idname = "RENDERKIT_PT_value_editor_3dview"
 	bl_label = "Render Values"
 	bl_space_type = 'VIEW_3D'
 	bl_region_type = 'UI'
@@ -710,7 +710,7 @@ class RENDER_PT_value_editor_3dview(bpy.types.Panel):
 
 def renderkit_variable_ui(layout, context, paths="", postrender=True, noderender=True, autoclose=True, customserial=False, align=False):
 	prefs = context.preferences.addons[__package__].preferences
-	settings = context.scene.render_kit_settings
+	settings = context.scene.renderkit_settings
 	
 	# UI layout for Node Properties
 #	layout = self.layout
@@ -719,13 +719,13 @@ def renderkit_variable_ui(layout, context, paths="", postrender=True, noderender
 	bar = layout.row(align=align)
 	
 	# Variable list popup button
-	ops = bar.operator(VariablePopup.bl_idname, text = "Variables", icon = "LINENUMBERS_OFF")
+	ops = bar.operator(RENDERKIT_OT_variables_popup.bl_idname, text = "Variables", icon = "LINENUMBERS_OFF")
 	ops.postrender = postrender
 	ops.noderender = noderender
 	ops.autoclose = autoclose
 	
 	# Value list popup button
-	ops = bar.operator(ValuePopup.bl_idname, text = "Values", icon = "PROPERTIES") # PROPERTIES LINENUMBERS_ON
+	ops = bar.operator(RENDERKIT_OT_values_popup.bl_idname, text = "Values", icon = "PROPERTIES") # PROPERTIES LINENUMBERS_ON
 	
 	# Local project serial number
 	input = bar.column()
@@ -743,9 +743,9 @@ def renderkit_variable_ui(layout, context, paths="", postrender=True, noderender
 
 
 # Render output UI
-def RENDER_PT_output_path_variable_list(self, context):
+def render_variables_output_panel(self, context):
 	prefs = context.preferences.addons[__package__].preferences
-	settings = context.scene.render_kit_settings
+	settings = context.scene.renderkit_settings
 	
 	if not (False) and prefs.render_variable_enable:
 		# Variable list UI
@@ -754,9 +754,9 @@ def RENDER_PT_output_path_variable_list(self, context):
 
 
 # Node output UI
-def NODE_PT_output_path_variable_list(self, context):
+def render_variables_node_panel(self, context):
 	prefs = context.preferences.addons[__package__].preferences
-	settings = context.scene.render_kit_settings
+	settings = context.scene.renderkit_settings
 	compositing = context.scene.node_tree if bpy.app.version < tuple([5,0,0]) else context.scene.compositing_node_group
 	
 	if not (False) and prefs.render_variable_enable and compositing:
@@ -796,14 +796,14 @@ def NODE_PT_output_path_variable_list(self, context):
 # •Unregistration function
 			
 classes = [
-	CopyVariableToClipboard,
-	RenderKit_Property_Add,
-	VariablePopup,
-	ValuePopup
+	RENDERKIT_OT_variable_copy,
+	RENDERKIT_OT_value_add,
+	RENDERKIT_OT_variables_popup,
+	RENDERKIT_OT_values_popup
 ]
 
 # Registered from the tab category set in the extension preferences
-panels = [RENDER_PT_value_editor_3dview]
+panels = [RENDERKIT_PT_value_editor_3dview]
 
 def register():
 	# Register classes
@@ -814,13 +814,13 @@ def register():
 	utility_panel.register_panels(panels)
 	
 	# Add variable popup UI
-	bpy.types.RENDER_PT_output.prepend(RENDER_PT_output_path_variable_list)
-	bpy.types.NODE_PT_active_node_properties.prepend(NODE_PT_output_path_variable_list)
+	bpy.types.RENDER_PT_output.prepend(render_variables_output_panel)
+	bpy.types.NODE_PT_active_node_properties.prepend(render_variables_node_panel)
 
 def unregister():
 	# Remove variable popup UI
-	bpy.types.NODE_PT_active_node_properties.remove(NODE_PT_output_path_variable_list)
-	bpy.types.RENDER_PT_output.remove(RENDER_PT_output_path_variable_list)
+	bpy.types.NODE_PT_active_node_properties.remove(render_variables_node_panel)
+	bpy.types.RENDER_PT_output.remove(render_variables_output_panel)
 	
 	# Deregister panels
 	utility_panel.unregister_panels(panels)
@@ -828,6 +828,3 @@ def unregister():
 	# Deregister classes
 	for cls in reversed(classes):
 		bpy.utils.unregister_class(cls)
-
-if __package__ == "__main__":
-	register()

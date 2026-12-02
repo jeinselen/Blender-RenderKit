@@ -3,10 +3,10 @@ import os
 import time
 
 # Internal imports
-from .render_variables import replaceVariables, renderkit_variable_ui
-from .utility_filecheck import checkExistingAndIncrement
+from .render_variables import replace_variables, renderkit_variable_ui
+from .utility_filecheck import check_existing_and_increment
 from .utility_notifications import render_notifications
-from .utility_time import secondsToReadable
+from .utility_time import seconds_to_readable
 from . import utility_data
 from . import utility_panel
 
@@ -18,7 +18,7 @@ RENDER_NODE_ITEM_TYPES = {'MESH', 'CURVE', 'SURFACE', 'META', 'FONT', 'CURVES', 
 
 
 class RENDERKIT_OT_render_node(bpy.types.Operator):
-	bl_idname = "node.render_node"
+	bl_idname = "renderkit.render_node"
 	bl_label = "Render Node"
 	bl_options = {'REGISTER', 'UNDO'}
 	
@@ -34,7 +34,7 @@ class RENDERKIT_OT_render_node(bpy.types.Operator):
 	
 	def execute(self, context):
 		prefs = context.preferences.addons[__package__].preferences
-		settings = context.scene.render_kit_settings
+		settings = context.scene.renderkit_settings
 		scene = context.scene
 		
 		# Reset serial tracking
@@ -77,7 +77,7 @@ class RENDERKIT_OT_render_node(bpy.types.Operator):
 		# Get the file path and do the initial variable replacement
 		# Because mesh and texture data are generally organised in different locations, Delivery Kit location wasn't added here
 		file_path = os.path.join(settings.node_filepath, settings.node_filename) + '.' + settings.node_format.replace("OPEN_EXR", "EXR").lower()
-		file_path = replaceVariables(scene, file_path) # Must be completed before the active nodes change
+		file_path = replace_variables(scene, file_path) # Must be completed before the active nodes change
 		
 		# Get the output socket by name
 		original_node_output = {output.name: output for output in source_node.outputs}
@@ -176,7 +176,7 @@ class RENDERKIT_OT_render_node(bpy.types.Operator):
 				emission_node = node_tree.nodes.new(type='ShaderNodeEmission')
 				node_tree.links.new(output_socket, emission_node.inputs[0])
 				node_tree.links.new(emission_node.outputs[0], output_node.inputs[0])
-			if output_type == 'NORMAL':
+			elif output_type == 'NORMAL':
 				diffuse_node = node_tree.nodes.new(type='ShaderNodeBsdfDiffuse')
 				node_tree.links.new(output_socket, diffuse_node.inputs[2])
 				node_tree.links.new(diffuse_node.outputs[0], output_node.inputs[0])
@@ -256,7 +256,7 @@ class RENDERKIT_OT_render_node(bpy.types.Operator):
 		render_time = round(time.time() - utility_data.render_get_start_time(), 2)
 		
 		# Replace variables (part two, this time with all of the custom elements)
-		file_path = replaceVariables(scene, file_path, render_time=render_time, socket=settings.node_output)
+		file_path = replace_variables(scene, file_path, render_time=render_time, socket=settings.node_output)
 		
 		# Increment the output serial number if it was used in the output path
 		if utility_data.render_get_serial():
@@ -265,7 +265,7 @@ class RENDERKIT_OT_render_node(bpy.types.Operator):
 			utility_data.render_set_serial(False)
 		
 		# Check for existing directory and files
-		file_path = checkExistingAndIncrement(file_path, overwrite=settings.node_overwrite)
+		file_path = check_existing_and_increment(file_path, overwrite=settings.node_overwrite)
 		
 		# Save texture file
 		image.filepath_raw = file_path
@@ -338,7 +338,7 @@ class RENDERKIT_OT_render_node(bpy.types.Operator):
 	def show_completion_popup(self, context, filepath, render_time):
 		def draw(self, context):
 			self.layout.label(text=filepath)
-		context.window_manager.popup_menu(draw, title="Render Node Completed " + secondsToReadable(render_time), icon='NODE_TEXTURE') # NODE NODE_SEL NODETREE NODE_TEXTURE SHADING_RENDERED SHADING_TEXTURE
+		context.window_manager.popup_menu(draw, title="Render Node Completed " + seconds_to_readable(render_time), icon='NODE_TEXTURE') # NODE NODE_SEL NODETREE NODE_TEXTURE SHADING_RENDERED SHADING_TEXTURE
 
 
 
@@ -347,6 +347,7 @@ class RENDERKIT_OT_render_node(bpy.types.Operator):
 
 class RENDERKIT_PT_render_node(bpy.types.Panel):
 	bl_label = "Render Node"
+	bl_idname = "RENDERKIT_PT_render_node"
 	bl_space_type = 'NODE_EDITOR'
 	bl_region_type = 'UI'
 	bl_category = 'Node'
@@ -361,7 +362,7 @@ class RENDERKIT_PT_render_node(bpy.types.Panel):
 		return (prefs.rendernode_enable and context.space_data.tree_type == 'ShaderNodeTree' and context.object is not None and context.object.active_material is not None and context.active_object and context.active_object.type in RENDER_NODE_ITEM_TYPES and context.active_node)
 	
 	def draw(self, context):
-		settings = context.scene.render_kit_settings
+		settings = context.scene.renderkit_settings
 		layout = self.layout
 		
 		# Primary settings
@@ -465,7 +466,4 @@ def unregister():
 	for cls in reversed(classes):
 		bpy.utils.unregister_class(cls)
 #	bpy.types.NODE_MT_context_menu.remove(menu_func)
-
-if __name__ == "__main__":
-	register()
 	

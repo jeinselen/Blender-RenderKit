@@ -7,7 +7,7 @@ from re import findall, M as multiline
 import traceback
 
 # Local imports
-from .render_variables import replaceVariables
+from .render_variables import replace_variables
 from . import utility_data
 
 # Image extension list (used when generating serial numbers based on existing files)
@@ -34,7 +34,7 @@ def save_image(scene, render_time=-1.0, serial=-1):
 	if prefs is None:
 		prefs = bpy.context.preferences.addons[__package__].preferences
 #	scene = bpy.context.scene
-	settings = scene.render_kit_settings
+	settings = scene.renderkit_settings
 	
 	# Get project name
 	project_name = os.path.splitext(os.path.basename(bpy.data.filepath))[0]
@@ -74,19 +74,19 @@ def save_image(scene, render_time=-1.0, serial=-1):
 	
 	# Process elements that aren't available in the global variable replacement
 	# The autosave serial number and override are separate from the project serial number
-	serialUsedGlobal = False
-	serialUsed = False
-	serialNumber = -1
+	serial_used_global = False
+	serial_used = False
+	serial_number = -1
 	if '{serial}' in filepath:
 		if prefs.override_autosave_render:
-			serialNumber = prefs.file_serial_global
-			serialUsedGlobal = True
+			serial_number = prefs.file_serial_global
+			serial_used_global = True
 		else:
-			serialNumber = settings.file_serial
-			serialUsed = True
+			serial_number = settings.file_serial
+			serial_used = True
 	
 	# Replace global variables in the output path string
-	filepath = replaceVariables(scene, filepath, render_time=render_time, serial=serialNumber)
+	filepath = replace_variables(scene, filepath, render_time=render_time, serial=serial_number)
 	
 	# Create the project subfolder if it doesn't already exist (otherwise subsequent operations will fail)
 	if not os.path.exists(filepath):
@@ -131,19 +131,19 @@ def save_image(scene, render_time=-1.0, serial=-1):
 			
 	if '{serial}' in filename:
 		if prefs.override_autosave_render:
-			serialNumber = prefs.file_serial_global
-			serialUsedGlobal = True
+			serial_number = prefs.file_serial_global
+			serial_used_global = True
 		else:
-			serialNumber = settings.file_serial
-			serialUsed = True
+			serial_number = settings.file_serial
+			serial_used = True
 			
 	# Replace global variables in the output name string
-	filename = replaceVariables(scene, filename, render_time=render_time, serial=serialNumber)
+	filename = replace_variables(scene, filename, render_time=render_time, serial=serial_number)
 	
 	# Finish local and global serial number updates
-	if serialUsedGlobal:
+	if serial_used_global:
 		prefs.file_serial_global += 1
-	if serialUsed:
+	if serial_used:
 		settings.file_serial += 1
 		
 	# Combine file path and file name using system separator, add extension

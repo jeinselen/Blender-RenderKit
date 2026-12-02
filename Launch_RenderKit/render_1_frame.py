@@ -5,9 +5,9 @@ import time
 import json
 
 # Local imports
-from .render_variables import replaceVariables
+from .render_variables import replace_variables
 from .utility_ffmpeg import process_ffmpeg
-#from .utility_time import secondsToReadable
+#from .utility_time import seconds_to_readable
 from . import utility_data
 
 ###########################################################################
@@ -16,17 +16,17 @@ from . import utility_data
 # •Remaining render time estimation
 
 @persistent
-def render_kit_frame_pre(scene):
+def renderkit_frame_pre(scene):
 	# Isolate handler faults from the render loop
 	try:
-		_render_kit_frame_pre(scene)
+		_renderkit_frame_pre(scene)
 	except Exception:
 		import traceback
 		print("[RenderKit] error in render_pre handler:")
 		traceback.print_exc()
 
-def _render_kit_frame_pre(scene):
-	settings = scene.render_kit_settings
+def _renderkit_frame_pre(scene):
+	settings = scene.renderkit_settings
 	
 	# If video sequence is inactive and our current frame is not our starting frame, assume we're rendering a sequence
 #	if not settings.sequence_active and settings.start_frame > -1 and settings.start_frame < scene.frame_current:
@@ -37,7 +37,7 @@ def _render_kit_frame_pre(scene):
 	utility_data.render_set_start_frame(scene.frame_current)
 	
 	# If file name processing is enabled and a sequence is underway, re-process output variables
-	# Note: {serial} usage is not checked here as it should have already been completed by the render_kit_start function
+	# Note: {serial} usage is not checked here as it should have already been completed by the renderkit_start function
 	# Use preferences cached at render_init to avoid per-frame bpy.context access
 	prefs = utility_data.get_prefs()
 	if prefs is None:
@@ -47,7 +47,7 @@ def _render_kit_frame_pre(scene):
 		if settings.output_file_path:
 			# Replace scene filepath output with the processed version from the original saved version
 			# Write only when the resolved value changes to avoid redundant per-frame RNA writes
-			new_filepath = replaceVariables(scene, settings.output_file_path)
+			new_filepath = replace_variables(scene, settings.output_file_path)
 			if scene.render.filepath != new_filepath:
 				scene.render.filepath = new_filepath
 		
@@ -71,14 +71,14 @@ def _render_kit_frame_pre(scene):
 							# Reset base path
 							# Replace dynamic variables in the base path
 							# Write only when the resolved value changes to avoid redundant per-frame RNA writes
-							new_base_path = replaceVariables(scene, node_data.get("directory", node.base_path))
+							new_base_path = replace_variables(scene, node_data.get("directory", node.base_path))
 							if node.base_path != new_base_path:
 								node.base_path = new_base_path
 						else:
 							# Reset base path
 							# Replace dynamic variables in the base path
 							# Write only when the resolved value changes to avoid redundant per-frame RNA writes
-							new_directory = replaceVariables(scene, node_data.get("directory", node.directory))
+							new_directory = replace_variables(scene, node_data.get("directory", node.directory))
 							if node.directory != new_directory:
 								node.directory = new_directory
 
@@ -92,7 +92,7 @@ def _render_kit_frame_pre(scene):
 									# Reset slot path
 									# Replace dynamic variables in the slot path
 									# Write only when the resolved value changes to avoid redundant per-frame RNA writes
-									new_path = replaceVariables(scene, port_data.get("path", output_port.path))
+									new_path = replace_variables(scene, port_data.get("path", output_port.path))
 									if output_port.path != new_path:
 										output_port.path = new_path
 							else:
@@ -109,24 +109,24 @@ def _render_kit_frame_pre(scene):
 									# Re-apply variables on the original name,
 									# not on the already-expanded one
 									# Write only when the resolved value changes to avoid redundant per-frame RNA writes
-									new_name = replaceVariables(scene, original_name)
+									new_name = replace_variables(scene, original_name)
 									if output_item.name != new_name:
 										output_item.name = new_name
 
 
 
 @persistent
-def render_kit_frame_post(scene):
+def renderkit_frame_post(scene):
 	# Isolate handler faults from the render loop
 	try:
-		_render_kit_frame_post(scene)
+		_renderkit_frame_post(scene)
 	except Exception:
 		import traceback
 		print("[RenderKit] error in render_post handler:")
 		traceback.print_exc()
 
-def _render_kit_frame_post(scene):
-	settings = scene.render_kit_settings
+def _renderkit_frame_post(scene):
+	settings = scene.renderkit_settings
 	
 	# Save the path and frame position before trackers are updated below
 	# Used both for segment-boundary detection and for the final frame
@@ -170,7 +170,7 @@ def _render_kit_frame_post(scene):
 			# Multiply by number of frames assumed unrendered (does not account for previously completed frames beyond the current frame)
 			render_time *= scene.frame_end - scene.frame_current
 			# Store estimated render time remaining
-#			settings.estimated_time = secondsToReadable(render_time)
+#			settings.estimated_time = seconds_to_readable(render_time)
 			utility_data.render_set_estimate(render_time)
 			# print('Estimated Time Remaining: ' + settings.estimated_time)
 		
@@ -181,10 +181,10 @@ def _render_kit_frame_post(scene):
 	
 	# Store processed render path for checking against during a video sequence, and to give the final frame fix below the current frame's output paths
 	settings.autosave_video_render_path = curr_path
-	settings.autosave_video_prores_path = replaceVariables(scene, settings.autosave_video_prores_location)
-	settings.autosave_video_mp4_path = replaceVariables(scene, settings.autosave_video_mp4_location)
-	settings.autosave_video_custom_path = replaceVariables(scene, settings.autosave_video_custom_location)
-	settings.autosave_video_still_path = replaceVariables(scene, settings.autosave_video_still_location)
+	settings.autosave_video_prores_path = replace_variables(scene, settings.autosave_video_prores_location)
+	settings.autosave_video_mp4_path = replace_variables(scene, settings.autosave_video_mp4_location)
+	settings.autosave_video_custom_path = replace_variables(scene, settings.autosave_video_custom_location)
+	settings.autosave_video_still_path = replace_variables(scene, settings.autosave_video_still_location)
 	
 	# Final frame fix: when the last frame starts a brand-new segment, only the PREVIOUS segment has been compiled, leaving the final frame unpressed
 	if utility_data.render_get_sequence() and process_outputs and segment_changed and last_frame:

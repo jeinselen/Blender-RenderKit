@@ -4,7 +4,7 @@
 # •Convert float seconds into string in HH:MM:SS.## format (hours expand indefinitely, will not roll over into days)
 # •Convert string in HH:MM:SS.## format into float seconds
 
-def secondsToStrings(sec):
+def seconds_to_strings(sec):
 	seconds, decimals = divmod(float(sec), 1)
 	minutes, seconds = divmod(seconds, 60)
 	hours, minutes = divmod(minutes, 60)
@@ -14,10 +14,10 @@ def secondsToStrings(sec):
 		"%02d.%02d" % (seconds, round(decimals*100))
 	]
 
-def secondsToReadable(seconds):
-	h, m, s = secondsToStrings(seconds)
+def seconds_to_readable(seconds):
+	h, m, s = seconds_to_strings(seconds)
 	return h + ":" + m + ":" + s
 
-def readableToSeconds(readable):
+def readable_to_seconds(readable):
 	hours, minutes, seconds = readable.split(':')
 	return int(hours)*3600 + int(minutes)*60 + float(seconds)

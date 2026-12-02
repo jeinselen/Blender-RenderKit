@@ -1,7 +1,8 @@
 import bpy
 
-class RENDER_PT_render_region(bpy.types.Panel):
+class RENDERKIT_PT_render_region(bpy.types.Panel):
 	bl_label = "Render Region Values"
+	bl_idname = "RENDERKIT_PT_render_region"
 	bl_space_type = 'PROPERTIES'
 	bl_region_type = 'WINDOW'
 	bl_context = "render"
@@ -35,7 +36,7 @@ class RENDER_PT_render_region(bpy.types.Panel):
 # •Registration function
 # •Unregistration function
 
-classes = (RENDER_PT_render_region,)
+classes = (RENDERKIT_PT_render_region,)
 
 def register():
 	# Register classes
@@ -46,6 +47,3 @@ def unregister():
 	# Deregister classes
 	for cls in reversed(classes):
 		bpy.utils.unregister_class(cls)
-
-if __package__ == "__main__":
-	register()

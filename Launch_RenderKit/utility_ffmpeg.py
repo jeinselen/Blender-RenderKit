@@ -9,7 +9,7 @@ from glob import glob
 from re import sub
 
 # Local imports
-from .render_variables import replaceVariables
+from .render_variables import replace_variables
 from . import utility_data
 
 FFMPEG_FORMATS = (
@@ -27,7 +27,7 @@ def process_ffmpeg(scene, render_path='', render_time=-1):
 	if prefs is None:
 		prefs = bpy.context.preferences.addons[__package__].preferences
 #	scene = bpy.context.scene
-	settings = scene.render_kit_settings
+	settings = scene.renderkit_settings
 	format_compatible = True if scene.render.image_settings.file_format in FFMPEG_FORMATS else False
 	
 	# Output video files if FFmpeg processing is enabled, the command appears to exist, and the image format output is supported
@@ -58,7 +58,7 @@ def process_ffmpeg(scene, render_path='', render_time=-1):
 			if len(path_template) <= 1:
 				return None
 			# Replace dynamic variables
-			output_path = replaceVariables(scene, path_template, render_time=render_time)
+			output_path = replace_variables(scene, path_template, render_time=render_time)
 			# Convert relative path into absolute path for Python and CLI compatibility
 			output_path = bpy.path.abspath(output_path)
 			# Create the project subfolder if it doesn't already exist
@@ -68,7 +68,7 @@ def process_ffmpeg(scene, render_path='', render_time=-1):
 			return output_path
 		
 		# Detect single-frame segments by counting the images the glob matches
-		# Only runs at segment boundaries (see render_kit_frame_post)
+		# Only runs at segment boundaries (see renderkit_frame_post)
 		matched_frames = sorted(glob(input_glob))
 		
 		# When a sequence segment only contains a single image and single-frame output is enabled

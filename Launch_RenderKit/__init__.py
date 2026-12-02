@@ -7,9 +7,10 @@ from shutil import which
 
 # Local imports
 from . import utility_panel
-from .render_0_start import render_kit_start
-from .render_1_frame import render_kit_frame_pre, render_kit_frame_post
-from .render_2_end import render_kit_end
+from . import utility_migration
+from .render_0_start import renderkit_start
+from .render_1_frame import renderkit_frame_pre, renderkit_frame_post
+from .render_2_end import renderkit_end
 from . import render_autosave
 from . import render_batch
 from . import render_display
@@ -25,7 +26,7 @@ from . import render_variables
 ###########################################################################
 # Global user preferences and UI rendering class
 
-class RenderKitPreferences(bpy.types.AddonPreferences):
+class RENDERKIT_AP_preferences(bpy.types.AddonPreferences):
 	bl_idname = __package__
 	
 	########## Render Region, Proxy, Batch ##########
@@ -126,7 +127,7 @@ class RenderKitPreferences(bpy.types.AddonPreferences):
 		default=True)
 	
 	# Proxy render engine overrides
-	proxy_renderEngine: EnumProperty(
+	proxy_render_engine: EnumProperty(
 		name='Render Engine',
 		description='Render engine to use for proxy renders',
 		items=[
@@ -134,9 +135,9 @@ class RenderKitPreferences(bpy.types.AddonPreferences):
 			('BLENDER_EEVEE', 'Eevee', 'Use the Eevee render engine for proxy animations'),
 			],
 		default='BLENDER_WORKBENCH')
-	proxy_renderSamples: IntProperty(
+	proxy_render_samples: IntProperty(
 		name="Render Samples",
-		description="Render engine to use for proxy renders",
+		description="Number of samples to use for Eevee proxy renders",
 		default=16)
 	proxy_format: EnumProperty(
 		name='File Format',
@@ -148,13 +149,13 @@ class RenderKitPreferences(bpy.types.AddonPreferences):
 			('OPEN_EXR_MULTILAYER', 'OpenEXR MultiLayer', 'Save as multilayer exr'),
 			],
 		default='JPEG')
-	proxy_resolutionMultiplier: IntProperty(
+	proxy_resolution_multiplier: IntProperty(
 		name="Resolution Multiplier",
-		description="Render engine to use for proxy renders",
+		description="Resolution percentage to use for proxy renders",
 		default=100)
 	proxy_compositing: EnumProperty(
 		name='Node Compositing',
-		description='Image format used for the proxy render files',
+		description='Compositing override used for proxy renders',
 		items=[
 			('SCENE', 'Project Setting', 'Same setting as the project'),
 			('ON', 'Node Compositing On', 'Force node compositing on when rendering proxies'),
@@ -346,7 +347,7 @@ class RenderKitPreferences(bpy.types.AddonPreferences):
 	
 	# User Interface
 	def draw(self, context):
-		settings = context.scene.render_kit_settings
+		settings = context.scene.renderkit_settings
 		
 		layout = self.layout
 		
@@ -398,13 +399,13 @@ class RenderKitPreferences(bpy.types.AddonPreferences):
 		# Proxy settings
 		grid0.prop(self, "proxy_enable")
 		if self.proxy_enable:
-			grid0.prop(self, "proxy_renderEngine", text="")
-			if self.proxy_renderEngine == "BLENDER_EEVEE":
-				grid0.prop(self, "proxy_renderSamples")
+			grid0.prop(self, "proxy_render_engine", text="")
+			if self.proxy_render_engine == "BLENDER_EEVEE":
+				grid0.prop(self, "proxy_render_samples")
 			else:
 				grid0.prop(context.scene.display, "render_aa", text="")
 			grid0.prop(self, "proxy_compositing", text="")
-			grid0.prop(self, "proxy_resolutionMultiplier")
+			grid0.prop(self, "proxy_resolution_multiplier")
 			grid0.prop(self, "proxy_format", text="")
 		else:
 			grid0.separator()
@@ -568,7 +569,7 @@ class RenderKitPreferences(bpy.types.AddonPreferences):
 ###########################################################################
 # Local project settings
 
-class RenderKitSettings(bpy.types.PropertyGroup):
+class RENDERKIT_PG_settings(bpy.types.PropertyGroup):
 	# Render settings synchronisation
 	sync_render: BoolProperty(
 		name="Render Properties",
@@ -758,21 +759,21 @@ class RenderKitSettings(bpy.types.PropertyGroup):
 		name='Batch Type',
 		description='Choose the batch rendering system',
 		items=[
-			('cams', 'Cameras', 'Batch render all specified cameras'),
-			('cols', 'Collections', 'Batch render all specified collections'),
-			('itms', 'Items', 'Batch render all specified items'),
+			('CAMERAS', 'Cameras', 'Batch render all specified cameras'),
+			('COLLECTIONS', 'Collections', 'Batch render all specified collections'),
+			('ITEMS', 'Items', 'Batch render all specified items'),
 			(None),
-			('imgs', 'Images', 'Batch render using images from specified folder'),
+			('IMAGES', 'Images', 'Batch render using images from specified folder'),
 			],
-		default='itms')
+		default='ITEMS')
 	batch_range: EnumProperty(
 		name='Range',
 		description='Batch render single frame or full timeline sequence',
 		items=[
-			('img', 'Image', 'Batch render a single frame for each element'),
-			('anim', 'Animation', 'Batch render the timeline range for each element')
+			('IMAGE', 'Image', 'Batch render a single frame for each element'),
+			('ANIMATION', 'Animation', 'Batch render the timeline range for each element')
 			],
-		default='img')
+		default='IMAGE')
 	
 	# Batch cameras
 	# Uses the active camera for output variables
@@ -934,7 +935,20 @@ class RenderKitSettings(bpy.types.PropertyGroup):
 # •Registration function
 # •Unregistration function
 
-classes = (RenderKitPreferences, RenderKitSettings)
+classes = (RENDERKIT_AP_preferences, RENDERKIT_PG_settings)
+
+
+
+# Command line tool locations are checked after registration (the add-on preferences entry may not exist yet during register)
+def renderkit_check_tools():
+	try:
+		prefs = bpy.context.preferences.addons[__package__].preferences
+		prefs.check_magick_location()
+		prefs.check_ffmpeg_location()
+		prefs.check_voice_location()
+	except Exception as exc:
+		print(str(exc) + " | Error in Render Kit: failed to check command line tool locations")
+	return None
 
 
 
@@ -944,19 +958,20 @@ def register():
 		bpy.utils.register_class(cls)
 	
 	# Add extension settings reference
-	bpy.types.Scene.render_kit_settings = bpy.props.PointerProperty(type=RenderKitSettings)
+	bpy.types.Scene.renderkit_settings = bpy.props.PointerProperty(type=RENDERKIT_PG_settings)
 	
-	# Update command line tool locations
-	bpy.context.preferences.addons[__package__].preferences.check_magick_location()
-	bpy.context.preferences.addons[__package__].preferences.check_ffmpeg_location()
-	bpy.context.preferences.addons[__package__].preferences.check_voice_location()
+	# Update command line tool locations (deferred until registration has completed)
+	bpy.app.timers.register(renderkit_check_tools, first_interval=0.1)
+	
+	# Migrate legacy scene settings in the current file and any file loaded later
+	utility_migration.register()
 	
 	# Attach render event handlers
-	bpy.app.handlers.render_init.append(render_kit_start)
-	bpy.app.handlers.render_pre.append(render_kit_frame_pre)
-	bpy.app.handlers.render_post.append(render_kit_frame_post)
-	bpy.app.handlers.render_cancel.append(render_kit_end)
-	bpy.app.handlers.render_complete.append(render_kit_end)
+	bpy.app.handlers.render_init.append(renderkit_start)
+	bpy.app.handlers.render_pre.append(renderkit_frame_pre)
+	bpy.app.handlers.render_post.append(renderkit_frame_post)
+	bpy.app.handlers.render_cancel.append(renderkit_end)
+	bpy.app.handlers.render_complete.append(renderkit_end)
 	
 	########## Render Autosave ##########
 	render_autosave.register()
@@ -1016,20 +1031,18 @@ def unregister():
 	render_autosave.unregister()
 	
 	# Remove render event handlers
-	bpy.app.handlers.render_init.remove(render_kit_start)
-	bpy.app.handlers.render_pre.remove(render_kit_frame_pre)
-	bpy.app.handlers.render_post.remove(render_kit_frame_post)
-	bpy.app.handlers.render_cancel.remove(render_kit_end)
-	bpy.app.handlers.render_complete.remove(render_kit_end)
+	utility_migration.unregister()
+	if bpy.app.timers.is_registered(renderkit_check_tools):
+		bpy.app.timers.unregister(renderkit_check_tools)
+	bpy.app.handlers.render_init.remove(renderkit_start)
+	bpy.app.handlers.render_pre.remove(renderkit_frame_pre)
+	bpy.app.handlers.render_post.remove(renderkit_frame_post)
+	bpy.app.handlers.render_cancel.remove(renderkit_end)
+	bpy.app.handlers.render_complete.remove(renderkit_end)
 	
 	# Remove extension settings reference
-	del bpy.types.Scene.render_kit_settings
+	del bpy.types.Scene.renderkit_settings
 	
 	# Deregister classes
 	for cls in reversed(classes):
 		bpy.utils.unregister_class(cls)
-
-
-
-if __package__ == "__main__":
-	register()

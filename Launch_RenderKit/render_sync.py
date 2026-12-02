@@ -22,8 +22,8 @@ RENDER_NEVER_ATTRS = (
 	'use_single_layer',
 )
 
-# Render Kit's own scene.render_kit_settings attributes
-RENDER_KIT_ATTRS = (
+# Render Kit's own scene.renderkit_settings attributes
+RENDERKIT_ATTRS = (
 	# Autosave images
 	'file_location', 'file_name_type', 'file_name_custom', 'file_format',
 	# Autosave videos
@@ -111,40 +111,40 @@ def sync_output_properties(src, dst):
 	copy_struct(src.render.ffmpeg, dst.render.ffmpeg)
 
 
-def sync_render_kit_properties(src, dst):
-	copy_struct(src.render_kit_settings, dst.render_kit_settings, include=RENDER_KIT_ATTRS)
+def sync_renderkit_properties(src, dst):
+	copy_struct(src.renderkit_settings, dst.renderkit_settings, include=RENDERKIT_ATTRS)
 
 
 
 ###########################################################################
 # Operator
 
-class render_sync_settings(bpy.types.Operator):
-	bl_idname = "render.sync_scene_settings"
+class RENDERKIT_OT_sync_scene_settings(bpy.types.Operator):
+	bl_idname = "renderkit.sync_scene_settings"
 	bl_label = "Apply to Scenes"
 	bl_description = "Copy the enabled property categories from the current scene to all checked target scenes"
 	bl_options = {'REGISTER', 'UNDO'}
 	
 	@classmethod
 	def poll(cls, context):
-		settings = context.scene.render_kit_settings
+		settings = context.scene.renderkit_settings
 		if not (settings.sync_render or settings.sync_output or settings.sync_renderkit):
 			return False
-		return any(scn != context.scene and scn.render_kit_settings.sync_target for scn in bpy.data.scenes)
+		return any(scn != context.scene and scn.renderkit_settings.sync_target for scn in bpy.data.scenes)
 	
 	def execute(self, context):
 		src = context.scene
-		settings = src.render_kit_settings
+		settings = src.renderkit_settings
 		count = 0
 		for dst in bpy.data.scenes:
-			if dst == src or not dst.render_kit_settings.sync_target:
+			if dst == src or not dst.renderkit_settings.sync_target:
 				continue
 			if settings.sync_render:
 				sync_render_properties(src, dst)
 			if settings.sync_output:
 				sync_output_properties(src, dst)
 			if settings.sync_renderkit:
-				sync_render_kit_properties(src, dst)
+				sync_renderkit_properties(src, dst)
 			count += 1
 		self.report({'INFO'}, "Synced settings to " + str(count) + (" scene" if count == 1 else " scenes"))
 		return {'FINISHED'}
@@ -154,8 +154,9 @@ class render_sync_settings(bpy.types.Operator):
 ###########################################################################
 # Panel
 
-class RENDER_PT_render_sync(bpy.types.Panel):
+class RENDERKIT_PT_render_sync(bpy.types.Panel):
 	bl_label = "Render Settings Sync"
+	bl_idname = "RENDERKIT_PT_render_sync"
 	bl_space_type = 'PROPERTIES'
 	bl_region_type = 'WINDOW'
 	bl_context = "scene"
@@ -166,7 +167,7 @@ class RENDER_PT_render_sync(bpy.types.Panel):
 		return context.preferences.addons[__package__].preferences.sync_enable and len(bpy.data.scenes) > 1
 	
 	def draw(self, context):
-		settings = context.scene.render_kit_settings
+		settings = context.scene.renderkit_settings
 		layout = self.layout
 		layout.use_property_decorate = False
 		
@@ -187,8 +188,8 @@ class RENDER_PT_render_sync(bpy.types.Panel):
 		for scn in bpy.data.scenes:
 			if scn == context.scene:
 				continue
-			targets.prop(scn.render_kit_settings, 'sync_target', text=scn.name)
-			if scn.render_kit_settings.sync_target:
+			targets.prop(scn.renderkit_settings, 'sync_target', text=scn.name)
+			if scn.renderkit_settings.sync_target:
 				target_count += 1
 		
 		# Output path overwrite warning
@@ -203,7 +204,7 @@ class RENDER_PT_render_sync(bpy.types.Panel):
 		row.scale_y = 1.5
 		row.enabled = (settings.sync_render or settings.sync_output or settings.sync_renderkit) and target_count > 0
 		row.operator(
-			'render.sync_scene_settings',
+			RENDERKIT_OT_sync_scene_settings.bl_idname,
 			text="Apply to " + str(target_count) + (" Scene" if target_count == 1 else " Scenes"),
 			icon='CHECKMARK')
 
@@ -215,7 +216,7 @@ class RENDER_PT_render_sync(bpy.types.Panel):
 # •Registration function
 # •Unregistration function
 
-classes = (render_sync_settings, RENDER_PT_render_sync)
+classes = (RENDERKIT_OT_sync_scene_settings, RENDERKIT_PT_render_sync)
 
 def register():
 	# Register classes
@@ -226,6 +227,3 @@ def unregister():
 	# Deregister classes
 	for cls in reversed(classes):
 		bpy.utils.unregister_class(cls)
-
-if __package__ == "__main__":
-	register()
