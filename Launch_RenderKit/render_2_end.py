@@ -55,8 +55,7 @@ def _renderkit_end(scene):
 			# Clear output file path storage
 			settings.output_file_path = ""
 		
-		# Get compositing nodes using thread lock
-		compositing = scene.node_tree if bpy.app.version < tuple([5,0,0]) else scene.compositing_node_group
+		compositing = scene.compositing_node_group
 		
 		# Restore unprocessed node output file path if compositing is enabled and a file output node exists with the default node name
 		if scene.render.use_compositing and compositing and len(settings.output_file_nodes) > 2:
@@ -72,32 +71,15 @@ def _renderkit_end(scene):
 					
 					# Check if the node is a File Output node and unmuted
 					if isinstance(node, bpy.types.CompositorNodeOutputFile) and not node.mute:
-						if bpy.app.version < tuple([5,0,0]):
-							# Reset base path
-							node.base_path = node_data.get("directory", node.base_path)
-						else:
-							# Reset base path
-							node.directory = node_data.get("directory", node.directory)
+						# Restore the values captured before rendering.
+						node.directory = node_data.get("directory", node.directory)
+						node.file_name = node_data.get("file_name", node.file_name)
 						
 						# Get output port data
 						output_port_data = node_data.get("outputs", {})
 						for i, port_data in output_port_data.items():
-							if bpy.app.version < tuple([5,0,0]):
-								# --- Blender 4.x: restore from IDProperties on file_slots (existing behaviour) ---
-								output_port = node.file_slots[int(i)]
-								if output_port:
-									# Reset slot path
-									output_port.path = port_data.get("path", output_port.path)
-							else:
-								# --- Blender 5.x: restore from JSON for file_output_items ---
 								output_item = node.file_output_items[int(i)]
-								if output_item:
-									if isinstance(port_data, dict):
-										output_item.name = port_data.get("name", output_item.name)
-									else:
-										# Allow outputs to be stored as plain strings too
-										# This should be revisited when 4.5 support is dropped
-										output_item.name = port_data or output_item.name
+								output_item.name = port_data.get("name", output_item.name)
 			
 			# Clear output node storage
 			settings.output_file_nodes = ""

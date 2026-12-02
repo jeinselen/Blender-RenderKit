@@ -641,7 +641,7 @@ class RENDERKIT_PT_batch_render(bpy.types.Panel):
 			input3.label(text="Batch output")
 			
 			# Variable list UI
-			renderkit_variable_ui(input3, context, paths=bpy.context.scene.render.filepath, postrender=False, noderender=False, autoclose=True, customserial=False, align=True)
+			renderkit_variable_ui(input3, context, paths=bpy.context.scene.render.filepath, postrender=False, noderender=False, customserial=False, align=True)
 			
 			# Output path
 			row = input3.row(align=True)

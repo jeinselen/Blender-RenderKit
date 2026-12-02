@@ -52,7 +52,7 @@ def _renderkit_frame_pre(scene):
 				scene.render.filepath = new_filepath
 		
 		# Filter compositing node file paths
-		compositing = scene.node_tree if bpy.app.version < tuple([5,0,0]) else scene.compositing_node_group
+		compositing = scene.compositing_node_group
 		if scene.render.use_compositing and compositing and settings.output_file_nodes:
 			# Get the JSON data from the preferences string where it was stashed
 			json_data = settings.output_file_nodes
@@ -67,51 +67,21 @@ def _renderkit_frame_pre(scene):
 					
 					# Check if the node is a File Output node and unmuted
 					if isinstance(node, bpy.types.CompositorNodeOutputFile) and not node.mute:
-						if bpy.app.version < tuple([5,0,0]):
-							# Reset base path
-							# Replace dynamic variables in the base path
-							# Write only when the resolved value changes to avoid redundant per-frame RNA writes
-							new_base_path = replace_variables(scene, node_data.get("directory", node.base_path))
-							if node.base_path != new_base_path:
-								node.base_path = new_base_path
-						else:
-							# Reset base path
-							# Replace dynamic variables in the base path
-							# Write only when the resolved value changes to avoid redundant per-frame RNA writes
-							new_directory = replace_variables(scene, node_data.get("directory", node.directory))
-							if node.directory != new_directory:
-								node.directory = new_directory
+						# Resolve original values each frame, writing only when they change.
+						new_directory = replace_variables(scene, node_data.get("directory", node.directory))
+						if node.directory != new_directory:
+							node.directory = new_directory
+						new_file_name = replace_variables(scene, node_data.get("file_name", node.file_name))
+						if node.file_name != new_file_name:
+							node.file_name = new_file_name
 
 						# Get output port data
 						output_port_data = node_data.get("outputs", {})
 						for i, port_data in output_port_data.items():
-							if bpy.app.version < tuple([5,0,0]):
-								# --- Blender 4.x: still uses file_slots and ID properties ---
-								output_port = node.file_slots[int(i)]
-								if output_port:
-									# Reset slot path
-									# Replace dynamic variables in the slot path
-									# Write only when the resolved value changes to avoid redundant per-frame RNA writes
-									new_path = replace_variables(scene, port_data.get("path", output_port.path))
-									if output_port.path != new_path:
-										output_port.path = new_path
-							else:
-								# --- Blender 5.x: use JSON data instead of IDProperties on file_output_items ---
 								output_item = node.file_output_items[int(i)]
-								if output_item:
-									if isinstance(port_data, dict):
-										original_name = port_data.get("name", output_item.name)
-									else:
-										# allow outputs to be stored as plain strings too
-										# This should be revisited when 4.5 support is dropped
-										original_name = port_data or output_item.name
-
-									# Re-apply variables on the original name,
-									# not on the already-expanded one
-									# Write only when the resolved value changes to avoid redundant per-frame RNA writes
-									new_name = replace_variables(scene, original_name)
-									if output_item.name != new_name:
-										output_item.name = new_name
+								new_name = replace_variables(scene, port_data.get("name", output_item.name))
+								if output_item.name != new_name:
+									output_item.name = new_name
 
 
 

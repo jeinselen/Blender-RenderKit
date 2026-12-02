@@ -27,11 +27,7 @@ class RENDERKIT_OT_proxy_animation(bpy.types.Operator):
 		original_compositing = bpy.context.scene.render.use_compositing
 		
 		# Override render engine settings
-		# Eevee's engine identifier is BLENDER_EEVEE_NEXT in Blender 4.5 and BLENDER_EEVEE from 5.0 onward
-		proxy_engine = str(prefs.proxy_render_engine)
-		if proxy_engine == 'BLENDER_EEVEE' and bpy.app.version < (5, 0, 0):
-			proxy_engine = 'BLENDER_EEVEE_NEXT'
-		bpy.context.scene.render.engine = proxy_engine
+		bpy.context.scene.render.engine = prefs.proxy_render_engine
 		bpy.context.scene.eevee.taa_render_samples = prefs.proxy_render_samples
 		
 		# Override original file format settings

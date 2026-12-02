@@ -122,7 +122,7 @@ def replace_variables(scene, string, render_time=-1.0, serial=-1, socket=''):
 	if render_engine == 'BLENDER_WORKBENCH':
 		engine_name = 'Workbench'
 		render_device = 'GPU'
-		render_samples = scene.display.render_aa
+		render_samples = str(scene.display.render_aa)
 		render_features = scene.display.shading.light.title().replace("Matcap", "MatCap") + '+' + scene.display.shading.color_type.title()
 	
 	elif render_engine == 'HYDRA_STORM':
@@ -131,7 +131,7 @@ def replace_variables(scene, string, render_time=-1.0, serial=-1, socket=''):
 		render_samples = str(scene.hydra_storm.final.max_lights)
 		render_features = str(scene.hydra_storm.final.volume_raymarching_step_size) + '+' + str(scene.hydra_storm.final.volume_raymarching_step_size_lighting) + '+' + str(scene.hydra_storm.final.volume_max_texture_memory_per_field)
 	
-	elif render_engine in ('BLENDER_EEVEE', 'BLENDER_EEVEE_NEXT'):
+	elif render_engine == 'BLENDER_EEVEE':
 		engine_name = 'Eevee'
 		render_device = 'GPU'
 		
@@ -440,21 +440,9 @@ class RENDERKIT_OT_variable_copy(bpy.types.Operator):
 	bl_options = {'REGISTER', 'INTERNAL'}
 	
 	string: bpy.props.StringProperty()
-	close: bpy.props.BoolProperty()
-	
+
 	def invoke(self, context, event):
 		context.window_manager.clipboard = self.string
-		
-		if self.close:
-			# Close the popup panel by temporarily moving the mouse
-			# This appears to be buggy in the Blender 4.2 beta
-			x, y = event.mouse_x, event.mouse_y
-			context.window.cursor_warp(10, 10)
-			move_back = lambda: context.window.cursor_warp(x, y)
-			bpy.app.timers.register(move_back, first_interval=0.001)
-#			def return_mouse():
-#				context.window.cursor_warp(x, y)
-#			bpy.app.timers.register(return_mouse, first_interval=0.001)
 		
 		return {'FINISHED'}
 
@@ -475,7 +463,6 @@ class RENDERKIT_OT_variables_popup(bpy.types.Operator):
 	
 	postrender: bpy.props.BoolProperty(default=False)
 	noderender: bpy.props.BoolProperty(default=False)
-	autoclose: bpy.props.BoolProperty(default=True)
 	
 	@classmethod
 	def poll(cls, context):
@@ -504,11 +491,9 @@ class RENDERKIT_OT_variables_popup(bpy.types.Operator):
 					for subitem in item.split(','):
 						ops = subrow.operator(RENDERKIT_OT_variable_copy.bl_idname, text=subitem, emboss=False)
 						ops.string = subitem
-						ops.close = self.autoclose
 				else:
 					ops = col.operator(RENDERKIT_OT_variable_copy.bl_idname, text=item, emboss=False)
 					ops.string = item
-					ops.close = self.autoclose
 		layout.label(text='Click a variable to copy it to the clipboard', icon="COPYDOWN") # COPYDOWN PASTEDOWN
 
 
@@ -616,8 +601,6 @@ def draw_value_ui(self, context, layout, popup = False, column_count = 1):
 				# Copy variable name button
 				ops = label_row.operator(RENDERKIT_OT_variable_copy.bl_idname, text=item, emboss=False)
 				ops.string = item
-				if popup:
-					ops.close = self.autoclose
 				
 				# Right side
 				value_row = split.row(align=True)
@@ -662,7 +645,6 @@ class RENDERKIT_OT_values_popup(bpy.types.Operator):
 	bl_idname = "renderkit.values_popup"
 	bl_options = {'REGISTER', 'INTERNAL'}
 	
-	autoclose: bpy.props.BoolProperty(default=True)
 	
 	@classmethod
 	def poll(cls, context):
@@ -708,7 +690,7 @@ class RENDERKIT_PT_value_editor_3dview(bpy.types.Panel):
 ###########################################################################
 # Global variable and values button bar UI panels
 
-def renderkit_variable_ui(layout, context, paths="", postrender=True, noderender=True, autoclose=True, customserial=False, align=False):
+def renderkit_variable_ui(layout, context, paths="", postrender=True, noderender=True, customserial=False, align=False):
 	prefs = context.preferences.addons[__package__].preferences
 	settings = context.scene.renderkit_settings
 	
@@ -722,7 +704,6 @@ def renderkit_variable_ui(layout, context, paths="", postrender=True, noderender
 	ops = bar.operator(RENDERKIT_OT_variables_popup.bl_idname, text = "Variables", icon = "LINENUMBERS_OFF")
 	ops.postrender = postrender
 	ops.noderender = noderender
-	ops.autoclose = autoclose
 	
 	# Value list popup button
 	ops = bar.operator(RENDERKIT_OT_values_popup.bl_idname, text = "Values", icon = "PROPERTIES") # PROPERTIES LINENUMBERS_ON
@@ -745,45 +726,28 @@ def renderkit_variable_ui(layout, context, paths="", postrender=True, noderender
 # Render output UI
 def render_variables_output_panel(self, context):
 	prefs = context.preferences.addons[__package__].preferences
-	settings = context.scene.renderkit_settings
 	
-	if not (False) and prefs.render_variable_enable:
+	if prefs.render_variable_enable:
 		# Variable list UI
-		renderkit_variable_ui(self.layout, context, paths=bpy.context.scene.render.filepath, postrender=False, noderender=False, autoclose=True)
+		renderkit_variable_ui(self.layout, context, paths=bpy.context.scene.render.filepath, postrender=False, noderender=False)
 
 
 
 # Node output UI
 def render_variables_node_panel(self, context):
 	prefs = context.preferences.addons[__package__].preferences
-	settings = context.scene.renderkit_settings
-	compositing = context.scene.node_tree if bpy.app.version < tuple([5,0,0]) else context.scene.compositing_node_group
+	compositing = context.scene.compositing_node_group
 	
-	if not (False) and prefs.render_variable_enable and compositing:
-		True if tuple([5,0,0]) > bpy.app.version else False
+	if prefs.render_variable_enable and compositing:
 		active_node = compositing.nodes.active
 		
 		# Check if the node is a File Output node
 		if isinstance(active_node, bpy.types.CompositorNodeOutputFile):
-			# Get file path and all output file names from the current active node
-			# Blender 5.0 changes the naming conventions for compositing trees and file output nodes
-			# Old: bpy.context.scene.node_tree.nodes[5].file_slots[3].path
-			# New: bpy.context.scene.compositing_node_group.nodes[5].file_output_items[3].name
-			if bpy.app.version < tuple([5,0,0]):
-				paths = [compositing.nodes.active.base_path]
-				output_ports = compositing.nodes.active.file_slots
-				for output_port in output_ports:
-					paths.append(output_port.path)
-				paths = ''.join(paths)
-			else:
-				paths = [compositing.nodes.active.directory]
-				output_ports = compositing.nodes.active.file_output_items
-				for output_port in output_ports:
-					paths.append(output_port.name)
-				paths = ''.join(paths)
+			paths = active_node.directory + active_node.file_name
+			paths += ''.join(output_item.name for output_item in active_node.file_output_items)
 			
 			# Variable list UI
-			renderkit_variable_ui(self.layout, context, paths=paths, postrender=False, noderender=False, autoclose=True)
+			renderkit_variable_ui(self.layout, context, paths=paths, postrender=False, noderender=False)
 
 
 

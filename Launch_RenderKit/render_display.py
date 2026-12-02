@@ -39,8 +39,7 @@ def render_display_time_remaining(self, context):
 #	prefs = context.preferences.addons[__package__].preferences
 #	settings = context.scene.renderkit_settings
 	
-#	if not (False) and context.preferences.addons[__package__].preferences.show_estimated_render_time and settings.sequence_active:
-	if not (False) and context.preferences.addons[__package__].preferences.show_estimated_render_time and utility_data.render_get_sequence():
+	if context.preferences.addons[__package__].preferences.show_estimated_render_time and utility_data.render_get_sequence():
 		layout = self.layout
 #		layout.separator()
 		layout.label(text=str(seconds_to_readable(utility_data.render_get_estimate())), icon='TIME') # TIME SORTTIME MOD_TIME

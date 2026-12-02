@@ -421,7 +421,7 @@ class RENDERKIT_PT_render_screenshot(bpy.types.Panel):
 			panel.separator()
 			
 			# Output filepath and variable UI
-			renderkit_variable_ui(panel, context, paths=settings.screenshot_filepath, postrender=False, noderender=False, autoclose=True)
+			renderkit_variable_ui(panel, context, paths=settings.screenshot_filepath, postrender=False, noderender=False)
 			panel.prop(settings, "screenshot_filepath", text='')
 			panel.separator()
 			
@@ -459,4 +459,3 @@ def unregister():
 	# Deregister classes
 	for cls in reversed(classes):
 		bpy.utils.unregister_class(cls)
-	

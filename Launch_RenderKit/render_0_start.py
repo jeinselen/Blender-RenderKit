@@ -30,8 +30,7 @@ def _renderkit_start(scene):
 	utility_data.cache_prefs(prefs)
 	settings = scene.renderkit_settings
 	
-	# Get compositing nodes for either Blender 4.5 or 5.0
-	compositing = scene.node_tree if bpy.app.version < tuple([5,0,0]) else scene.compositing_node_group
+	compositing = scene.compositing_node_group
 	
 	# Initial render data
 #	settings.start_time = str(time.time())
@@ -65,40 +64,21 @@ def _renderkit_start(scene):
 			
 			# Check if the node is a File Output node and unmuted
 			if isinstance(node, bpy.types.CompositorNodeOutputFile) and not node.mute:
-				directory = node.base_path if bpy.app.version < tuple([5,0,0]) else node.directory
-				
-				# Save the directory property and the output items dictionary entry
+				# Save original values for each File Output node.
 				node_settings[node.name] = {
-					"directory": directory,
+					"directory": node.directory,
+					"file_name": node.file_name,
 					"outputs": {}
 				}
 				
 				# Check for serial number usage
-				if '{serial}' in directory:
-#					settings.serial_used = True
+				if '{serial}' in node.directory or '{serial}' in node.file_name:
 					utility_data.render_set_serial(True)
 				
-				# Save and then process the sub-path property of each file port
-				output_ports = node.file_slots if bpy.app.version < tuple([5,0,0]) else node.file_output_items
-				for i, output_port in enumerate(output_ports):
-					if bpy.app.version < tuple([5,0,0]):
-						node_settings[node.name]["outputs"][i] = {
-							"path": output_port.path
-						}
-						
-						# Check for serial number usage
-						if '{serial}' in output_port.path:
-#							settings.serial_used = True
-							utility_data.render_set_serial(True)
-						
-					else:
-						node_settings[node.name]["outputs"][i] = {
-							"name": output_port.name
-						}
-						
-						# Check for serial number usage
-						if '{serial}' in output_port.name:
-#							settings.serial_used = True
+				# Save the original name of each output item.
+				for i, output_port in enumerate(node.file_output_items):
+					node_settings[node.name]["outputs"][i] = {"name": output_port.name}
+					if '{serial}' in output_port.name:
 							utility_data.render_set_serial(True)
 		
 		# Convert the dictionary to JSON format and save to the plugin preferences for safekeeping while rendering
@@ -130,31 +110,11 @@ def _renderkit_start(scene):
 					
 					# Check if the node is a File Output node and unmuted
 					if isinstance(node, bpy.types.CompositorNodeOutputFile) and not node.mute:
-						if bpy.app.version < tuple([5,0,0]):
-							# Reset base path
-							node.base_path = node_data.get("directory", node.base_path)
-							# Replace dynamic variables in the base path
-							node.base_path = replace_variables(scene, node.base_path)
-						else:
-							# Reset base path
-							node.directory = node_data.get("directory", node.directory)
-							# Replace dynamic variables in the base path
-							node.directory = replace_variables(scene, node.directory)
+						node.directory = replace_variables(scene, node_data.get("directory", node.directory))
+						node.file_name = replace_variables(scene, node_data.get("file_name", node.file_name))
 						
 						# Get output port data
 						output_port_data = node_data.get("outputs", {})
 						for i, port_data in output_port_data.items():
-							if bpy.app.version < tuple([5,0,0]):
-								output_port = node.file_slots[int(i)]
-								if output_port:
-									# Reset slot path
-									output_port.path = port_data.get("path", output_port.path)
-									# Replace dynamic variables in the slot path
-									output_port.path = replace_variables(scene, output_port.path)
-							else:
 								output_port = node.file_output_items[int(i)]
-								if output_port:
-									# Reset port path
-									output_port.name = port_data.get("name", output_port.name)
-									# Replace dynamic variables in the output port path
-									output_port.name = replace_variables(scene, output_port.name)
+								output_port.name = replace_variables(scene, port_data.get("name", output_port.name))

@@ -52,7 +52,7 @@ class RENDERKIT_PT_autosave_image(bpy.types.Panel):
 				paths += settings.file_name_custom
 		
 		# Variable list UI
-		renderkit_variable_ui(layout, context, paths=paths, postrender=True, noderender=False, autoclose=True, customserial=True)
+		renderkit_variable_ui(layout, context, paths=paths, postrender=True, noderender=False, customserial=True)
 		
 		layout.use_property_split = True
 		
@@ -140,7 +140,7 @@ class RENDERKIT_PT_autosave_video(bpy.types.Panel):
 		paths += settings.autosave_video_still_location if settings.autosave_video_still else ''
 		
 		# Variable list UI
-		renderkit_variable_ui(layout, context, paths=paths, postrender=True, noderender=False, autoclose=True)
+		renderkit_variable_ui(layout, context, paths=paths, postrender=True, noderender=False)
 		
 		
 		

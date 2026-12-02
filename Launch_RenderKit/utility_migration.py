@@ -3,7 +3,7 @@ from bpy.app.handlers import persistent
 
 ###########################################################################
 # Migration functions for settings from earlier versions
-# •Move per-scene settings from the legacy "render_kit_settings" property group (versions before 0.5.0) into "renderkit_settings"
+# •Move per-scene settings from the legacy "render_kit_settings" property group (versions before 0.4.0) into "renderkit_settings"
 # •Runs shortly after registration (bpy.data may be restricted during register) and again after every file load
 #
 # Raw stored values carry over directly because property identifiers and enum item order are unchanged

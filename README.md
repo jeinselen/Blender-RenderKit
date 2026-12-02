@@ -2,6 +2,8 @@
 
 ![3D render of an abstract R-shaped logo made up of blocks with some rounded corners in soft reds and oranges, text in the image reads Render Kit from the Mograph team at Launch by NTT DATA](images/RenderKit.jpg)
 
+Collection of rendering management tools for Blender 5.2+
+
 ## Features:
 
 - ### Render Variables

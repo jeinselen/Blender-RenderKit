@@ -16,6 +16,72 @@ import subprocess
 # Object types that may contain or generate mesh content (directly or via Geometry Nodes modifiers)
 RENDER_NODE_ITEM_TYPES = {'MESH', 'CURVE', 'SURFACE', 'META', 'FONT', 'CURVES', 'POINTCLOUD', 'VOLUME'}
 
+# Reset settings after bake success or failure
+class _BakeState:
+	"""Restore everything temporarily changed by a node bake."""
+	def __init__(self, context, obj):
+		self.context = context
+		self.obj = obj
+		self.scene = context.scene
+		self.node_tree = obj.active_material.node_tree
+		self.selected_objects = [item for item in context.view_layer.objects if item.select_get()]
+		self.active_object = context.view_layer.objects.active
+		self.selected_nodes = [node for node in self.node_tree.nodes if node.select]
+		self.active_node = self.node_tree.nodes.active
+		self.uv_layers = getattr(obj.data, 'uv_layers', None)
+		self.active_uv = self.uv_layers.active if self.uv_layers is not None else None
+		self.bake_obj = None
+		self.bake_mesh = None
+		self.image = None
+		self.nodes = []
+		self.scene_values = [
+			(self.scene.render, 'engine', self.scene.render.engine),
+			(self.scene.render, 'film_transparent', self.scene.render.film_transparent),
+			(self.scene.cycles, 'device', self.scene.cycles.device),
+			(self.scene.cycles, 'samples', self.scene.cycles.samples),
+			(self.scene.cycles, 'bake_type', self.scene.cycles.bake_type),
+			(self.scene.render.bake, 'normal_space', self.scene.render.bake.normal_space),
+			(self.scene.render.bake, 'view_from', self.scene.render.bake.view_from),
+			(self.scene.render.bake, 'target', self.scene.render.bake.target),
+			(self.scene.render.bake, 'margin', self.scene.render.bake.margin),
+			(self.scene.render.bake, 'use_clear', self.scene.render.bake.use_clear),
+			(self.scene.render.bake, 'use_selected_to_active', self.scene.render.bake.use_selected_to_active),
+			(self.scene.render.bake, 'use_split_materials', self.scene.render.bake.use_split_materials),
+		]
+	
+	def __enter__(self):
+		return self
+	
+	def __exit__(self, exc_type, exc_value, traceback):
+		# Attempt every restoration and report any incomplete cleanup.
+		errors = []
+		def restore(action):
+			try:
+				action()
+			except Exception as exc:
+				errors.append(str(exc))
+		
+		for node in reversed(self.nodes):
+			restore(lambda node=node: self.node_tree.nodes.remove(node))
+		if self.image is not None:
+			restore(lambda: bpy.data.images.remove(self.image))
+		if self.bake_obj is not None:
+			restore(lambda: bpy.data.objects.remove(self.bake_obj))
+		if self.bake_mesh is not None:
+			restore(lambda: bpy.data.meshes.remove(self.bake_mesh))
+		for owner, name, value in self.scene_values:
+			restore(lambda owner=owner, name=name, value=value: setattr(owner, name, value))
+		if self.uv_layers is not None:
+			restore(lambda: setattr(self.uv_layers, 'active', self.active_uv))
+		restore(lambda: [setattr(node, 'select', node in self.selected_nodes) for node in self.node_tree.nodes])
+		restore(lambda: setattr(self.node_tree.nodes, 'active', self.active_node))
+		restore(lambda: [item.select_set(item in self.selected_objects) for item in self.context.view_layer.objects])
+		restore(lambda: setattr(self.context.view_layer.objects, 'active', self.active_object))
+		if errors:
+			raise RuntimeError("Node bake cleanup incomplete: " + "; ".join(errors))
+		return False
+
+
 
 class RENDERKIT_OT_render_node(bpy.types.Operator):
 	bl_idname = "renderkit.render_node"
@@ -46,9 +112,6 @@ class RENDERKIT_OT_render_node(bpy.types.Operator):
 			self.report({'ERROR'}, "Render Kit — Render Node no active compatible object selected or is hidden")
 			return {'CANCELLED'}
 		
-		# Ensure the active object is selected in layout
-		obj.select_set(True)
-		
 		# Check for active node
 		source_node = context.active_node
 		if not source_node:
@@ -68,265 +131,199 @@ class RENDERKIT_OT_render_node(bpy.types.Operator):
 			self.report({'ERROR'}, f"Render Kit — Render Node UV map '{settings.node_uvmap}' not found")
 			return {'CANCELLED'}
 		
-		# Push undo state (because attempting to manually restore everything was way too frustrating)
-		bpy.ops.ed.undo_push()
-		
-		# Get active scene
-		scene = context.scene
-		
-		# Get the file path and do the initial variable replacement
-		# Because mesh and texture data are generally organised in different locations, Delivery Kit location wasn't added here
-		file_path = os.path.join(settings.node_filepath, settings.node_filename) + '.' + settings.node_format.replace("OPEN_EXR", "EXR").lower()
-		file_path = replace_variables(scene, file_path) # Must be completed before the active nodes change
-		
-		# Get the output socket by name
-		original_node_output = {output.name: output for output in source_node.outputs}
-		output_socket = original_node_output[settings.node_output]
-		
-		# Set active output type
-		output_type = 'COMBINED' if output_socket.type == 'SHADER' else ('NORMAL' if output_socket.type == 'VECTOR' and output_socket.name == 'Normal' else 'EMIT')
-		
-		# Set active UV map
-		if uvmap:
-			uv_layers.active = uvmap
-		
-		# The bake operator only accepts mesh objects as the active item
-		# Curves, text, etc. are baked through a temporary mesh object built from their evaluated geometry (including Geometry Nodes output)
-		bake_obj = None
-		original_selection = []
-		original_active = context.view_layer.objects.active
-		if obj.type != 'MESH':
-			mesh = bpy.data.meshes.new_from_object(obj.evaluated_get(context.evaluated_depsgraph_get()))
-			if mesh is None or len(mesh.polygons) == 0:
-				if mesh is not None:
-					bpy.data.meshes.remove(mesh)
-				self.report({'ERROR'}, "Render Kit — Render Node item does not generate any mesh faces to bake")
-				return {'CANCELLED'}
-			if not mesh.uv_layers.get(settings.node_uvmap):
-				bpy.data.meshes.remove(mesh)
-				self.report({'ERROR'}, f"Render Kit — Render Node UV map '{settings.node_uvmap}' not found in the generated mesh")
-				return {'CANCELLED'}
-			mesh.uv_layers.active = mesh.uv_layers[settings.node_uvmap]
-
-			# Use the active material in every slot, matching the material that holds the temporary bake nodes
-			active_material = obj.active_material
-			if len(mesh.materials) == 0:
-				mesh.materials.append(active_material)
-			else:
-				for index in range(len(mesh.materials)):
-					mesh.materials[index] = active_material
-
-			bake_obj = bpy.data.objects.new("RenderKit_RenderNodeTemp", mesh)
-			bake_obj.matrix_world = obj.matrix_world
-			scene.collection.objects.link(bake_obj)
-			context.view_layer.update()
-
-			# Isolate the temporary object as the only selected and active item
-			original_selection = [item for item in context.view_layer.objects if item.select_get()]
-			for item in original_selection:
-				item.select_set(False)
-			bake_obj.select_set(True)
-			context.view_layer.objects.active = bake_obj
-
-		def cleanup_bake_object():
-			if bake_obj is not None:
-				bake_mesh = bake_obj.data
-				bpy.data.objects.remove(bake_obj)
-				bpy.data.meshes.remove(bake_mesh)
-				for item in original_selection:
-					item.select_set(True)
-				context.view_layer.objects.active = original_active
-
-		# Create render image
-		bpy.ops.image.new(
-			name='RenderKit_RenderNodeImage',
-			width=settings.node_resolution_x,
-			height=settings.node_resolution_y,
-			color=(0.0, 0.0, 0.0, 0.0),
-			alpha=True,
-			generated_type='BLANK',
-			float=True,
-			use_stereo_3d=False,
-			tiled=False)
-		image = bpy.data.images["RenderKit_RenderNodeImage"]
-		if settings.node_format != 'OPEN_EXR':
-			image.use_half_precision = True
-		
-		# Get active node tree
-		node_tree = obj.active_material.node_tree
-		
-		# Create temporary output, and image nodes for rendering
-		output_node = node_tree.nodes.new(type='ShaderNodeOutputMaterial')
-		output_node.select = True
-		node_tree.nodes.active = output_node
-		
-		image_node = node_tree.nodes.new(type='ShaderNodeTexImage')
-		image_node.image = image
-		image_node.select = True
-		node_tree.nodes.active = image_node
-		
-		# Connect source node output socket to output node input socket, with intermediary nodes as needed
-		emission_node = False
-		diffuse_node = False
-		if output_socket:
-			# For further development of custom types, use these lines in the Blender Console:
-			# C.active_object.active_material.node_tree.nodes.active.outputs[0].name
-			# C.active_object.active_material.node_tree.nodes.active.outputs[0].type
-			if output_type == 'EMIT':
-				emission_node = node_tree.nodes.new(type='ShaderNodeEmission')
-				node_tree.links.new(output_socket, emission_node.inputs[0])
-				node_tree.links.new(emission_node.outputs[0], output_node.inputs[0])
-			elif output_type == 'NORMAL':
-				diffuse_node = node_tree.nodes.new(type='ShaderNodeBsdfDiffuse')
-				node_tree.links.new(output_socket, diffuse_node.inputs[2])
-				node_tree.links.new(diffuse_node.outputs[0], output_node.inputs[0])
-			else:
-				node_tree.links.new(output_socket, output_node.inputs[0])
-		else:
-			cleanup_bake_object()
-			self.report({'ERROR'}, "Render Kit — Render Node could not find the selected output socket")
-			return {'CANCELLED'}
-		
-		# Store original settings
-		# TODO: remove this block if we undo to remove elements
-		original_engine = scene.render.engine
-		original_film = scene.render.film_transparent
-		original_device = scene.cycles.device
-		original_samples = scene.cycles.samples
-		original_bake = scene.cycles.bake_type
-		original_space = scene.render.bake.normal_space
-		original_view = scene.render.bake.view_from
-		original_target = scene.render.bake.target
-		original_margin = scene.render.bake.margin
-		original_clear = scene.render.bake.use_clear
-		original_selectedtoactive = scene.render.bake.use_selected_to_active
-		original_splitmaterials = scene.render.bake.use_split_materials
-		
-		# Set bake settings
-		scene.render.engine = 'CYCLES'
-		scene.render.film_transparent = True
-		scene.cycles.device = 'GPU' if settings.node_render_device == 'GPU' else 'CPU'
-		scene.cycles.samples = settings.node_samples
-		scene.cycles.bake_type = output_type
-		scene.render.bake.normal_space = 'TANGENT'
-		scene.render.bake.view_from = 'ABOVE_SURFACE'
-		scene.render.bake.target = 'IMAGE_TEXTURES'
-		scene.render.bake.margin = settings.node_margin
-		scene.render.bake.use_clear = False
-		scene.render.bake.use_selected_to_active = False
-		scene.render.bake.use_split_materials = False
-		
-		# Set color space override (prefer Blender 5.3+ OCIO-independent interop_id, fall back to name)
-		target_colorspace = None
-		if settings.node_colorspace != 'AUTO':
-			target_colorspace = settings.node_colorspace
-		elif output_type == 'NORMAL' or source_node.label.lower() == 'normal' or source_node.label.lower() == 'orm':
-			target_colorspace = 'Non-Color'
-		if target_colorspace:
-			interop_map = {'sRGB': 'srgb_rec709_display', 'Non-Color': 'data'}
-			interop_id = interop_map.get(target_colorspace)
-			if interop_id and hasattr(image.colorspace_settings, 'interop_id'):
-				try:
-					image.colorspace_settings.interop_id = interop_id
-				except Exception:
-					pass
-			if getattr(image.colorspace_settings, 'interop_id', 'NONE') != interop_id:
-				image.colorspace_settings.name = target_colorspace
-		
-		# Start render time
-#		settings.start_time = str(time.time())
-		utility_data.render_set_start_time(time.time())
-		
-		# Render to image
 		try:
-			bpy.ops.object.bake(
-				type=output_type,
-				uv_layer=settings.node_uvmap,
-			)
-		finally:
-			cleanup_bake_object()
+			with _BakeState(context, obj) as state:
+				# Keep one undo point for this operation.
+				bpy.ops.ed.undo_push()
+				obj.select_set(True)
+				
+				# Get the file path and do the initial variable replacement
+				# Because mesh and texture data are generally organised in different locations, Delivery Kit location wasn't added here
+				file_path = os.path.join(settings.node_filepath, settings.node_filename) + '.' + settings.node_format.replace("OPEN_EXR", "EXR").lower()
+				file_path = replace_variables(scene, file_path) # Must be completed before the active nodes change
+				
+				# Get the output socket by name
+				original_node_output = {output.name: output for output in source_node.outputs}
+				output_socket = original_node_output[settings.node_output]
+				
+				# Set active output type
+				output_type = 'COMBINED' if output_socket.type == 'SHADER' else ('NORMAL' if output_socket.type == 'VECTOR' and output_socket.name == 'Normal' else 'EMIT')
+				
+				# Set active UV map
+				if uvmap:
+					uv_layers.active = uvmap
+				
+				# The bake operator only accepts mesh objects as the active item
+				# Curves, text, etc. are baked through a temporary mesh object built from their evaluated geometry (including Geometry Nodes output)
+				if obj.type != 'MESH':
+					mesh = bpy.data.meshes.new_from_object(obj.evaluated_get(context.evaluated_depsgraph_get()))
+					state.bake_mesh = mesh
+					if mesh is None or len(mesh.polygons) == 0:
+						self.report({'ERROR'}, "Render Kit — Render Node item does not generate any mesh faces to bake")
+						return {'CANCELLED'}
+					if not mesh.uv_layers.get(settings.node_uvmap):
+						self.report({'ERROR'}, f"Render Kit — Render Node UV map '{settings.node_uvmap}' not found in the generated mesh")
+						return {'CANCELLED'}
+					mesh.uv_layers.active = mesh.uv_layers[settings.node_uvmap]
+					active_material = obj.active_material
+					if len(mesh.materials) == 0:
+						mesh.materials.append(active_material)
+					else:
+						for index in range(len(mesh.materials)):
+							mesh.materials[index] = active_material
+					bake_obj = bpy.data.objects.new("RenderKit_RenderNodeTemp", mesh)
+					state.bake_obj = bake_obj
+					bake_obj.matrix_world = obj.matrix_world
+					scene.collection.objects.link(bake_obj)
+					context.view_layer.update()
+					for item in state.selected_objects:
+						item.select_set(False)
+					bake_obj.select_set(True)
+					context.view_layer.objects.active = bake_obj
+				
+				# Create render image
+				image = bpy.data.images.new(
+					name='RenderKit_RenderNodeImage',
+					width=settings.node_resolution_x,
+					height=settings.node_resolution_y,
+					alpha=True,
+					float_buffer=True,
+					tiled=False)
+				state.image = image
+				if settings.node_format != 'OPEN_EXR':
+					image.use_half_precision = True
+				
+				# Use the same tree reference for creation and cleanup.
+				node_tree = state.node_tree
+				
+				# Create temporary output, and image nodes for rendering
+				output_node = node_tree.nodes.new(type='ShaderNodeOutputMaterial')
+				state.nodes.append(output_node)
+				output_node.select = True
+				node_tree.nodes.active = output_node
+				
+				image_node = node_tree.nodes.new(type='ShaderNodeTexImage')
+				state.nodes.append(image_node)
+				image_node.image = image
+				image_node.select = True
+				node_tree.nodes.active = image_node
+				
+				# Connect source node output socket to output node input socket, with intermediary nodes as needed
+				emission_node = False
+				diffuse_node = False
+				if output_socket:
+					# For further development of custom types, use these lines in the Blender Console:
+					# C.active_object.active_material.node_tree.nodes.active.outputs[0].name
+					# C.active_object.active_material.node_tree.nodes.active.outputs[0].type
+					if output_type == 'EMIT':
+						emission_node = node_tree.nodes.new(type='ShaderNodeEmission')
+						state.nodes.append(emission_node)
+						node_tree.links.new(output_socket, emission_node.inputs[0])
+						node_tree.links.new(emission_node.outputs[0], output_node.inputs[0])
+					elif output_type == 'NORMAL':
+						diffuse_node = node_tree.nodes.new(type='ShaderNodeBsdfDiffuse')
+						state.nodes.append(diffuse_node)
+						node_tree.links.new(output_socket, diffuse_node.inputs[2])
+						node_tree.links.new(diffuse_node.outputs[0], output_node.inputs[0])
+					else:
+						node_tree.links.new(output_socket, output_node.inputs[0])
+				else:
+					self.report({'ERROR'}, "Render Kit — Render Node could not find the selected output socket")
+					return {'CANCELLED'}
+				
+				# Set bake settings
+				scene.render.engine = 'CYCLES'
+				scene.render.film_transparent = True
+				scene.cycles.device = 'GPU' if settings.node_render_device == 'GPU' else 'CPU'
+				scene.cycles.samples = settings.node_samples
+				scene.cycles.bake_type = output_type
+				scene.render.bake.normal_space = 'TANGENT'
+				scene.render.bake.view_from = 'ABOVE_SURFACE'
+				scene.render.bake.target = 'IMAGE_TEXTURES'
+				scene.render.bake.margin = settings.node_margin
+				scene.render.bake.use_clear = False
+				scene.render.bake.use_selected_to_active = False
+				scene.render.bake.use_split_materials = False
+				
+				# Set color space override (prefer Blender 5.3+ OCIO-independent interop_id, fall back to name)
+				target_colorspace = None
+				if settings.node_colorspace != 'AUTO':
+					target_colorspace = settings.node_colorspace
+				elif output_type == 'NORMAL' or source_node.label.lower() == 'normal' or source_node.label.lower() == 'orm':
+					target_colorspace = 'Non-Color'
+				if target_colorspace:
+					interop_map = {'sRGB': 'srgb_rec709_display', 'Non-Color': 'data'}
+					interop_id = interop_map.get(target_colorspace)
+					if interop_id and hasattr(image.colorspace_settings, 'interop_id'):
+						try:
+							image.colorspace_settings.interop_id = interop_id
+						except Exception:
+							pass
+					if getattr(image.colorspace_settings, 'interop_id', 'NONE') != interop_id:
+						image.colorspace_settings.name = target_colorspace
+				
+				# Start render time
+				utility_data.render_set_start_time(time.time())
+				
+				# Render to image
+				result = bpy.ops.object.bake(type=output_type, uv_layer=settings.node_uvmap)
+				if 'FINISHED' not in result:
+					raise RuntimeError(f"bake returned {result}")
+				
+				# Track serial usage; commit the increment only after the image saves.
+				serial_used = '{serial}' in file_path
+				if serial_used:
+					utility_data.render_set_serial(True)
+				
+				# Calculate render
+				render_time = round(time.time() - utility_data.render_get_start_time(), 2)
+				
+				# Replace variables (part two, this time with all of the custom elements)
+				file_path = replace_variables(scene, file_path, render_time=render_time, socket=settings.node_output)
+				
+				# Check for existing directory and files
+				file_path = check_existing_and_increment(file_path, overwrite=settings.node_overwrite)
+				
+				# Save texture file
+				image.filepath_raw = file_path
+				image.file_format = settings.node_format
+				image.save()
+				if serial_used:
+					settings.output_file_serial += 1
+					utility_data.render_set_serial(False)
+				
+				# Process output file with ImageMagick (mip flooding)
+				if settings.node_postprocess != "NONE" and prefs.magick_exists:
+					absolute_path = bpy.path.abspath(file_path)
+					blend = settings.node_postprocess == "BLEND"
+					# Pyramid scaling reference: https://imagemagick.org/Usage/canvas/#sparse-color
+					# Mip flooding reference: https://www.artstation.com/blogs/secarri/XOBq/the-god-of-war-texture-optimization-algorithm-mip-flooding
+					magick_command = [prefs.magick_location, absolute_path, '-channel', 'alpha', '-threshold', '99%', '+channel']
+					# Repeated pyramid-scaling group (threshold differs between blend and flood modes)
+					magick_command += ['(', '+clone', '-filter', 'Gaussian', '-resize', '50%', '-channel', 'alpha', '-threshold', '1%' if blend else '12.5%', '+channel', ')'] * 10
+					magick_command += ['-layers', 'RemoveDups', '-filter', 'Gaussian' if blend else 'Point']
+					magick_command += ['-resize', str(settings.node_resolution_x) + 'x' + str(settings.node_resolution_y) + '!', '-reverse']
+					if blend:
+						magick_command += ['-channel', 'alpha', '-gamma', '4', '+channel']
+					magick_command += ['-background', 'None', '-flatten', '-alpha', 'off', absolute_path]
+					
+					# Print command to the terminal
+					print(f'ImageMagick command: {magick_command}')
+					
+					# Run ImageMagick command in a new process
+					try:
+						subprocess.Popen(magick_command)
+					except Exception as exc:
+						print(str(exc) + " | Error in Render Kit: failed to process ImageMagick command")
+				
+				# Calculate render + processing time
+				# When enabled, the reported time below and the saved time above will differ
+				render_time = round(time.time() - utility_data.render_get_start_time(), 2)
 		
-		# Check for serial number usage in the file path
-#		settings.serial_used = True if '{serial}' in file_path else False
-		if '{serial}' in file_path:
-			utility_data.render_set_serial(True)
-		
-		# Calculate render
-#		render_time = round(time.time() - float(settings.start_time), 2)
-		render_time = round(time.time() - utility_data.render_get_start_time(), 2)
-		
-		# Replace variables (part two, this time with all of the custom elements)
-		file_path = replace_variables(scene, file_path, render_time=render_time, socket=settings.node_output)
-		
-		# Increment the output serial number if it was used in the output path
-		if utility_data.render_get_serial():
-			settings.output_file_serial += 1
-#			settings.serial_used = False
+		except Exception as exc:
 			utility_data.render_set_serial(False)
-		
-		# Check for existing directory and files
-		file_path = check_existing_and_increment(file_path, overwrite=settings.node_overwrite)
-		
-		# Save texture file
-		image.filepath_raw = file_path
-		image.file_format = settings.node_format
-		image.save()
-		
-		# Process output file with ImageMagick (mip flooding)
-		if settings.node_postprocess != "NONE" and prefs.magick_exists:
-			absolute_path = bpy.path.abspath(file_path)
-			blend = settings.node_postprocess == "BLEND"
-			# Pyramid scaling reference: https://imagemagick.org/Usage/canvas/#sparse-color
-			# Mip flooding reference: https://www.artstation.com/blogs/secarri/XOBq/the-god-of-war-texture-optimization-algorithm-mip-flooding
-			magick_command = [prefs.magick_location, absolute_path, '-channel', 'alpha', '-threshold', '99%', '+channel']
-			# Repeated pyramid-scaling group (threshold differs between blend and flood modes)
-			magick_command += ['(', '+clone', '-filter', 'Gaussian', '-resize', '50%', '-channel', 'alpha', '-threshold', '1%' if blend else '12.5%', '+channel', ')'] * 10
-			magick_command += ['-layers', 'RemoveDups', '-filter', 'Gaussian' if blend else 'Point']
-			magick_command += ['-resize', str(settings.node_resolution_x) + 'x' + str(settings.node_resolution_y) + '!', '-reverse']
-			if blend:
-				magick_command += ['-channel', 'alpha', '-gamma', '4', '+channel']
-			magick_command += ['-background', 'None', '-flatten', '-alpha', 'off', absolute_path]
-
-			# Print command to the terminal
-			print(f'ImageMagick command: {magick_command}')
-			
-			# Run ImageMagick command in a new process
-			try:
-				subprocess.Popen(magick_command)
-			except Exception as exc:
-				print(str(exc) + " | Error in Render Kit: failed to process ImageMagick command")
-		
-		# Calculate render + processing time
-		# When enabled, the reported time below and the saved time above will differ
-#		render_time = round(time.time() - float(settings.start_time), 2)
-		render_time = round(time.time() - utility_data.render_get_start_time(), 2)
-		
-		# Remove temporary nodes and image data
-		# TODO: remove this block if we undo to remove elements
-		if emission_node: node_tree.nodes.remove(emission_node)
-		if diffuse_node: node_tree.nodes.remove(diffuse_node)
-		node_tree.nodes.remove(output_node)
-		node_tree.nodes.remove(image_node)
-		bpy.data.images.remove(image)
-		
-		# Restore original settings
-		# TODO: remove this block if we undo to remove elements
-		scene.render.engine = original_engine
-		scene.render.film_transparent = original_film
-		scene.cycles.device = original_device
-		scene.cycles.samples = original_samples
-		scene.cycles.bake_type = original_bake
-		scene.render.bake.normal_space = original_space
-		scene.render.bake.view_from = original_view
-		scene.render.bake.target = original_target
-		scene.render.bake.margin = original_margin
-		scene.render.bake.use_clear = original_clear
-		scene.render.bake.use_selected_to_active = original_selectedtoactive
-		scene.render.bake.use_split_materials = original_splitmaterials
-		
-		# Reselect original active node
-		source_node.select = True
-		node_tree.nodes.active = source_node
+			self.report({'ERROR'}, f"Render Kit — Render Node failed: {exc}")
+			return {'CANCELLED'}
 		
 		# Provide success feedback
 		self.report({'INFO'}, f"Node render saved to {file_path}")
@@ -398,7 +395,7 @@ class RENDERKIT_PT_render_node(bpy.types.Panel):
 		if panel:
 			# Variable list UI
 			filepath = settings.node_filepath + settings.node_filename
-			renderkit_variable_ui(panel, context, paths=filepath, postrender=False, noderender=True, autoclose=True)
+			renderkit_variable_ui(panel, context, paths=filepath, postrender=False, noderender=True)
 			
 			# Output filepath
 			panel.prop(settings, "node_filepath", text='')
@@ -466,4 +463,3 @@ def unregister():
 	for cls in reversed(classes):
 		bpy.utils.unregister_class(cls)
 #	bpy.types.NODE_MT_context_menu.remove(menu_func)
-	
