@@ -5,13 +5,14 @@
 # •Convert string in HH:MM:SS.## format into float seconds
 
 def seconds_to_strings(sec):
-	seconds, decimals = divmod(float(sec), 1)
+	# Round to hundredths first so 59.999 carries into the next minute instead of becoming 59.100
+	seconds, hundredths = divmod(round(float(sec) * 100), 100)
 	minutes, seconds = divmod(seconds, 60)
 	hours, minutes = divmod(minutes, 60)
 	return [
 		"%d" % (hours),
 		"%02d" % (minutes),
-		"%02d.%02d" % (seconds, round(decimals*100))
+		"%02d.%02d" % (seconds, hundredths)
 	]
 
 def seconds_to_readable(seconds):

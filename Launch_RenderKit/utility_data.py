@@ -1,3 +1,4 @@
+import json
 import threading
 
 _lock = threading.Lock()
@@ -16,11 +17,18 @@ _state = {
 # bound to a single render and avoid stale StructRNA references after addon reload or reload.
 _prefs = None
 
+# Parsed File Output node storage (the same data saved as JSON in the scene settings for crash recovery),
+# captured once at render_init so the per-frame handler doesn't re-parse the JSON every frame.
+# Cleared on render_set_end().
+_file_output_nodes = None
+
 ##################################################
 # Set data groups
 
 def render_set_start(start_time: float):
+	global _file_output_nodes
 	with _lock:
+		_file_output_nodes = None
 		_state["start_time"] = float(start_time)
 		_state["start_frame"] = -1
 		_state["serial_used"] = False
@@ -28,13 +36,14 @@ def render_set_start(start_time: float):
 		_state["estimated_time"] = -1.0
 
 def render_set_end():
-	global _prefs
+	global _prefs, _file_output_nodes
 	with _lock:
 		_state["start_time"] = 0.0
 		_state["start_frame"] = -1
 		_state["sequence_active"] = False
 		_state["estimated_time"] = -1.0
 		_prefs = None
+		_file_output_nodes = None
 
 # Set individual data elements
 
@@ -70,6 +79,24 @@ def cache_prefs(prefs):
 def get_prefs():
 	with _lock:
 		return _prefs
+
+# Cache / read the parsed File Output node storage
+
+def cache_file_output_nodes(stored):
+	global _file_output_nodes
+	with _lock:
+		_file_output_nodes = stored
+
+def get_file_output_nodes(json_fallback=""):
+	"""Return the cached File Output storage, parsing the saved JSON (and caching it) only if no cache exists."""
+	global _file_output_nodes
+	with _lock:
+		if _file_output_nodes is None and json_fallback:
+			try:
+				_file_output_nodes = json.loads(json_fallback)
+			except ValueError:
+				return {}
+		return _file_output_nodes if _file_output_nodes is not None else {}
 
 ##################################################
 # Get data groups

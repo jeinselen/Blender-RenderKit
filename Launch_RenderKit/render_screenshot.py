@@ -99,8 +99,8 @@ def _set_view(window, area, region, ppu, cx, cy):
 ###########################################################################
 # Operator
 
-class RENDERKIT_OT_render_screenshot(bpy.types.Operator):
-	bl_idname = "renderkit.render_screenshot"
+class RENDERKIT_OT_screenshot_render(bpy.types.Operator):
+	bl_idname = "renderkit.screenshot_render"
 	bl_label = "Render Screenshot"
 	bl_options = {'REGISTER'}
 
@@ -367,21 +367,21 @@ class RENDERKIT_OT_render_screenshot(bpy.types.Operator):
 ###########################################################################
 # UI rendering classes
 
-class RENDERKIT_PT_render_screenshot(bpy.types.Panel):
+class RENDERKIT_PT_screenshot_render(bpy.types.Panel):
 	bl_label = "Render Screenshot"
-	bl_idname = "RENDERKIT_PT_render_screenshot"
+	bl_idname = "RENDERKIT_PT_screenshot_render"
 	bl_space_type = 'NODE_EDITOR'
 	bl_region_type = 'UI'
 	bl_category = 'Node'
 	bl_order = 41
 	bl_options = {'DEFAULT_CLOSED'}
-	category_preference = "renderscreenshot_category"
+	category_preference = "screenshot_category"
 	
 	@classmethod
 	def poll(cls, context):
 		prefs = context.preferences.addons[__package__].preferences
 		space = context.space_data
-		return (prefs.renderscreenshot_enable and space and space.type == 'NODE_EDITOR' and (space.edit_tree or space.node_tree))
+		return (prefs.screenshot_enable and space and space.type == 'NODE_EDITOR' and (space.edit_tree or space.node_tree))
 	
 	def draw(self, context):
 		settings = context.scene.renderkit_settings
@@ -405,13 +405,13 @@ class RENDERKIT_PT_render_screenshot(bpy.types.Panel):
 #			layout.label(text=f"Estimated: {w}×{h}px ({scope})", icon='IMAGE_DATA')
 		
 		# Render screenshot button
-#		layout.operator(RENDERKIT_OT_render_screenshot.bl_idname, icon='IMAGE_DATA')
+#		layout.operator(RENDERKIT_OT_screenshot_render.bl_idname, icon='IMAGE_DATA')
 		row = layout.row()
 		row.enabled = bounds is not None
-		row.operator(RENDERKIT_OT_render_screenshot.bl_idname, text=operator_text, icon='IMAGE_PLANE') # IMAGE_DATA IMAGE_BACKGROUND IMAGE_PLANE FILE_IMAGE
+		row.operator(RENDERKIT_OT_screenshot_render.bl_idname, text=operator_text, icon='IMAGE_PLANE') # IMAGE_DATA IMAGE_BACKGROUND IMAGE_PLANE FILE_IMAGE
 		
 		# Additional settings
-		header, panel = layout.panel("render_screenshot_subpanel", default_closed=True)
+		header, panel = layout.panel("screenshot_render_subpanel", default_closed=True)
 		header.label(text="Settings")
 		if panel:
 			# Settings
@@ -439,10 +439,10 @@ class RENDERKIT_PT_render_screenshot(bpy.types.Panel):
 
 # Class Registration
 
-classes = [RENDERKIT_OT_render_screenshot]
+classes = [RENDERKIT_OT_screenshot_render]
 
 # Registered from the tab category set in the extension preferences
-panels = [RENDERKIT_PT_render_screenshot]
+panels = [RENDERKIT_PT_screenshot_render]
 
 def register():
 	# Register classes

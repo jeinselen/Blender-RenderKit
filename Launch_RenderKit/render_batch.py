@@ -5,6 +5,7 @@ from re import search
 # Internal imports
 from .render_variables import renderkit_variable_ui
 from . import utility_panel
+from .utility_nodes import get_material_node, get_active_material, get_active_material_node
 
 ###########################################################################
 # Batch Render Functions
@@ -287,8 +288,9 @@ class RENDERKIT_OT_batch_render_start(bpy.types.Operator):
 			target_material = settings.batch_images_material
 			target_node = settings.batch_images_node
 			target = None
-			if bpy.data.materials.get(target_material) and bpy.data.materials[target_material].node_tree.nodes.get(target_node) and bpy.data.materials[target_material].node_tree.nodes.get(target_node).type == 'TEX_IMAGE':
-				target = bpy.data.materials[target_material].node_tree.nodes.get(target_node)
+			target_candidate = get_material_node(target_material, target_node)
+			if target_candidate is not None and target_candidate.type == 'TEX_IMAGE':
+				target = target_candidate
 			else:
 				settings.batch_active = False
 				print('Render Kit Batch: Target material node not found.')
@@ -297,7 +299,7 @@ class RENDERKIT_OT_batch_render_start(bpy.types.Operator):
 			# Save current image, if assigned
 			original_image = None
 			if target.image and target.image.has_data:
-				original_image = bpy.data.materials[target_material].node_tree.nodes.get(target_node).image
+				original_image = target.image
 			
 			# Reset batch index value
 			settings.batch_index = 0
@@ -348,20 +350,17 @@ class RENDERKIT_OT_batch_image_target(bpy.types.Operator):
 	@classmethod
 	def poll(cls, context):
 		# Check if necessary object > material > node > node type is selected
-		return (
-			context.view_layer.objects.active
-			and context.view_layer.objects.active.active_material
-			and context.view_layer.objects.active.active_material.node_tree.nodes.active
-			and context.view_layer.objects.active.active_material.node_tree.nodes.active.type == 'TEX_IMAGE'
-		)
+		node = get_active_material_node(context.view_layer.objects.active)
+		return node is not None and node.type == 'TEX_IMAGE'
 	
 	def execute(self, context):
 		settings = context.scene.renderkit_settings
+		obj = context.view_layer.objects.active
 		
 		# Assign active material from active object
-		settings.batch_images_material = context.view_layer.objects.active.active_material.name
+		settings.batch_images_material = get_active_material(obj).name
 		# Assign active node from active material from active object
-		settings.batch_images_node = context.view_layer.objects.active.active_material.node_tree.nodes.active.name
+		settings.batch_images_node = get_active_material_node(obj).name
 		return {'FINISHED'}
 
 # Manually set camera and/or render resolution
@@ -603,8 +602,10 @@ class RENDERKIT_PT_batch_render(bpy.types.Panel):
 				feedback.label(text=feedback_text, icon=feedback_icon)
 				
 				# Material node assignment
-				if context.view_layer.objects.active and context.view_layer.objects.active.active_material and context.view_layer.objects.active.active_material.node_tree.nodes.active and context.view_layer.objects.active.active_material.node_tree.nodes.active.type == 'TEX_IMAGE':
-					target_text = 'Assign ' + context.view_layer.objects.active.active_material.name + ' > ' + context.view_layer.objects.active.active_material.node_tree.nodes.active.name
+				active_obj = context.view_layer.objects.active
+				active_node = get_active_material_node(active_obj)
+				if active_node is not None and active_node.type == 'TEX_IMAGE':
+					target_text = 'Assign ' + get_active_material(active_obj).name + ' > ' + active_node.name
 					target_icon = 'IMPORT'
 				else:
 					target_text = 'Assign Image Node'
@@ -613,7 +614,7 @@ class RENDERKIT_PT_batch_render(bpy.types.Panel):
 				input2.operator(RENDERKIT_OT_batch_image_target.bl_idname, text=target_text)
 				
 				# List the assigned material node if it exists
-				if bpy.data.materials.get(settings.batch_images_material) and bpy.data.materials[settings.batch_images_material].node_tree.nodes.get(settings.batch_images_node):
+				if get_material_node(settings.batch_images_material, settings.batch_images_node) is not None:
 					feedback_text = settings.batch_images_material + ' > ' + settings.batch_images_node
 					feedback_icon = 'NODE'
 				else:
@@ -648,7 +649,7 @@ class RENDERKIT_PT_batch_render(bpy.types.Panel):
 			row.prop(context.scene.render, "filepath", text="")
 			
 			# Feedback
-			if not prefs.render_variable_enable:
+			if not prefs.variable_enable:
 				box = input3.box()
 				box.label(text='Open Render Kit preferences and enable variables', icon='ERROR') # ERROR WARNING_LARGE
 			elif '{batch}' not in context.scene.render.filepath:

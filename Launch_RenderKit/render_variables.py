@@ -12,6 +12,7 @@ from re import sub, compile
 # Internal imports
 from .utility_time import seconds_to_strings
 from . import utility_panel
+from .utility_nodes import get_material_node, get_active_material
 
 # Replace characters that are unsafe in file paths, Windows is the most limited (< > : " / \ | ? *)
 def sanitise_name(name):
@@ -122,7 +123,7 @@ def replace_variables(scene, string, render_time=-1.0, serial=-1, socket=''):
 	if render_engine == 'BLENDER_WORKBENCH':
 		engine_name = 'Workbench'
 		render_device = 'GPU'
-		render_samples = str(scene.display.render_aa)
+		render_samples = scene.display.render_aa
 		render_features = scene.display.shading.light.title().replace("Matcap", "MatCap") + '+' + scene.display.shading.color_type.title()
 	
 	elif render_engine == 'HYDRA_STORM':
@@ -255,14 +256,12 @@ def replace_variables(scene, string, render_time=-1.0, serial=-1, socket=''):
 		# Set active object name
 		project_item = sanitise_name(obj.name)
 		
-		if obj.active_material:
-			# Set active material
-			mat = obj.active_material
-			
+		mat = get_active_material(obj)
+		if mat:
 			# Set active material slot name
 			project_material = sanitise_name(mat.name)
 			
-			if mat.use_nodes and mat.node_tree.nodes.active:
+			if mat.node_tree and mat.node_tree.nodes.active:
 				# Set active node tree node
 				node = mat.node_tree.nodes.active
 				
@@ -285,8 +284,10 @@ def replace_variables(scene, string, render_time=-1.0, serial=-1, socket=''):
 				project_node = sanitise_name(project_node)
 	
 	# Set node name to the Batch Render Target if active and available
-	if settings.batch_active and settings.batch_type == 'IMAGES' and bpy.data.materials.get(settings.batch_images_material) and bpy.data.materials[settings.batch_images_material].node_tree.nodes.get(settings.batch_images_node):
-		project_node = bpy.data.materials[settings.batch_images_material].node_tree.nodes.get(settings.batch_images_node).image.name
+	if settings.batch_active and settings.batch_type == 'IMAGES':
+		batch_node = get_material_node(settings.batch_images_material, settings.batch_images_node)
+		if batch_node is not None and getattr(batch_node, 'image', None):
+			project_node = batch_node.image.name
 	
 	# Remove file extension from image node names (this could be unhelpful when comparing renders with .psd versus .jpg texture sources)
 	project_node = sub(r'\.\w{3,4}$', '', project_node)
@@ -327,8 +328,7 @@ def replace_variables(scene, string, render_time=-1.0, serial=-1, socket=''):
 	string = string.replace("{node}", project_node)
 	if len(socket) > 0: # Only enabled if a value is supplied
 		string = string.replace("{socket}", sanitise_name(str(socket)))
-	if len(scene.timeline_markers) > 0: # Only enabled if one or more timeline markers exist
-		string = MARKER_TOKEN.sub(lambda mt: resolve_marker(scene, scene_frame, mt.group(1)), string)
+	string = MARKER_TOKEN.sub(lambda mt: resolve_marker(scene, scene_frame, mt.group(1)), string)
 	
 	
 	
@@ -404,6 +404,7 @@ def replace_variables(scene, string, render_time=-1.0, serial=-1, socket=''):
 	# inside render handlers; any lookup failure falls back to 'none' so a render never breaks.
 	property_pattern = r"\{([a-z])(\d)\}"
 	active_object = view_layer.objects.active if view_layer else None
+	active_material = get_active_material(active_object)
 	def get_property_value(match):
 		try:
 			kind = match.group(1)
@@ -414,8 +415,8 @@ def replace_variables(scene, string, render_time=-1.0, serial=-1, socket=''):
 				value = view_layer[property]
 			elif (kind == 'i' or kind == 'o') and active_object and property in active_object:
 				value = active_object[property]
-			elif kind == 'm' and active_object and active_object.active_material and property in active_object.active_material:
-				value = active_object.active_material[property]
+			elif kind == 'm' and active_material and property in active_material:
+				value = active_material[property]
 			else:
 				value = 'none'
 		except Exception:
@@ -455,10 +456,10 @@ class RENDERKIT_OT_variable_copy(bpy.types.Operator):
 # •Add variable list button and serial input at the top of the Compositing workspace > Node tab > Properties panel
 
 # Variable popup panel UI
-class RENDERKIT_OT_variables_popup(bpy.types.Operator):
+class RENDERKIT_OT_variable_popup(bpy.types.Operator):
 	"""List of the available variables"""
 	bl_label = "Variables"
-	bl_idname = "renderkit.variables_popup"
+	bl_idname = "renderkit.variable_popup"
 	bl_options = {'REGISTER', 'INTERNAL'}
 	
 	postrender: bpy.props.BoolProperty(default=False)
@@ -469,7 +470,6 @@ class RENDERKIT_OT_variables_popup(bpy.types.Operator):
 		return True
 	
 	def execute(self, context):
-		self.report({'INFO'}, "YES")
 		return {'FINISHED'}
 	
 	def invoke(self, context, event):
@@ -498,10 +498,10 @@ class RENDERKIT_OT_variables_popup(bpy.types.Operator):
 
 
 
-class RENDERKIT_OT_value_add(bpy.types.Operator):
+class RENDERKIT_OT_variable_value_add(bpy.types.Operator):
 	"""Add custom property to the specified target"""
 	bl_label = "Add Property"
-	bl_idname = "renderkit.value_add"
+	bl_idname = "renderkit.variable_value_add"
 	bl_options = {'REGISTER', 'INTERNAL'}
 	
 	target_type: bpy.props.StringProperty()
@@ -517,8 +517,8 @@ class RENDERKIT_OT_value_add(bpy.types.Operator):
 			target = context.view_layer
 		elif self.target_type == 'OBJECT' and context.view_layer.objects.active:
 			target = context.view_layer.objects.active
-		elif self.target_type == 'MATERIAL' and context.view_layer.objects.active and context.view_layer.objects.active.active_material:
-			target = context.view_layer.objects.active.active_material
+		elif self.target_type == 'MATERIAL' and get_active_material(context.view_layer.objects.active):
+			target = get_active_material(context.view_layer.objects.active)
 		else:
 			self.report({'ERROR'}, "Invalid target")
 			return {'CANCELLED'}
@@ -571,8 +571,8 @@ def draw_value_ui(self, context, layout, popup = False, column_count = 1):
 				target = context.view_layer.objects.active
 				target_type = 'OBJECT'
 				target_path = 'view_layer.objects.active'
-			elif item.startswith('{{m') and context.view_layer and context.view_layer.objects.active and context.view_layer.objects.active.active_material:
-				target = context.view_layer.objects.active.active_material
+			elif item.startswith('{{m') and context.view_layer and get_active_material(context.view_layer.objects.active):
+				target = get_active_material(context.view_layer.objects.active)
 				target_type = 'MATERIAL'
 				target_path = 'view_layer.objects.active.active_material'
 
@@ -628,7 +628,7 @@ def draw_value_ui(self, context, layout, popup = False, column_count = 1):
 				row = col.row()
 				
 				# Add property button
-				prop = row.operator(RENDERKIT_OT_value_add.bl_idname, text="Add property variable", icon='ADD', emboss=True)
+				prop = row.operator(RENDERKIT_OT_variable_value_add.bl_idname, text="Add property variable", icon='ADD', emboss=True)
 				prop.target_name = target_name
 				prop.target_type = target_type
 				prop.prop_name = property_name
@@ -639,10 +639,10 @@ def draw_value_ui(self, context, layout, popup = False, column_count = 1):
 
 
 # Value editing popup panel
-class RENDERKIT_OT_values_popup(bpy.types.Operator):
+class RENDERKIT_OT_variable_value_popup(bpy.types.Operator):
 	"""List of the available value properties"""
 	bl_label = "Values"
-	bl_idname = "renderkit.values_popup"
+	bl_idname = "renderkit.variable_value_popup"
 	bl_options = {'REGISTER', 'INTERNAL'}
 	
 	
@@ -651,7 +651,6 @@ class RENDERKIT_OT_values_popup(bpy.types.Operator):
 		return True
 	
 	def execute(self, context):
-		self.report({'INFO'}, "YES")
 		return {'FINISHED'}
 	
 	def invoke(self, context, event):
@@ -677,7 +676,7 @@ class RENDERKIT_PT_value_editor_3dview(bpy.types.Panel):
 	
 	@classmethod
 	def poll(cls, context):
-		return context.preferences.addons[__package__].preferences.render_variable_enable
+		return context.preferences.addons[__package__].preferences.variable_enable
 	
 	def draw(self, context):
 		layout = self.layout
@@ -691,7 +690,6 @@ class RENDERKIT_PT_value_editor_3dview(bpy.types.Panel):
 # Global variable and values button bar UI panels
 
 def renderkit_variable_ui(layout, context, paths="", postrender=True, noderender=True, customserial=False, align=False):
-	prefs = context.preferences.addons[__package__].preferences
 	settings = context.scene.renderkit_settings
 	
 	# UI layout for Node Properties
@@ -701,12 +699,12 @@ def renderkit_variable_ui(layout, context, paths="", postrender=True, noderender
 	bar = layout.row(align=align)
 	
 	# Variable list popup button
-	ops = bar.operator(RENDERKIT_OT_variables_popup.bl_idname, text = "Variables", icon = "LINENUMBERS_OFF")
+	ops = bar.operator(RENDERKIT_OT_variable_popup.bl_idname, text = "Variables", icon = "LINENUMBERS_OFF")
 	ops.postrender = postrender
 	ops.noderender = noderender
 	
 	# Value list popup button
-	ops = bar.operator(RENDERKIT_OT_values_popup.bl_idname, text = "Values", icon = "PROPERTIES") # PROPERTIES LINENUMBERS_ON
+	ops = bar.operator(RENDERKIT_OT_variable_value_popup.bl_idname, text = "Values", icon = "PROPERTIES") # PROPERTIES LINENUMBERS_ON
 	
 	# Local project serial number
 	input = bar.column()
@@ -714,10 +712,7 @@ def renderkit_variable_ui(layout, context, paths="", postrender=True, noderender
 		input.active = False
 		input.enabled = False
 	if customserial:
-		if prefs.override_autosave_render:
-			input.prop(prefs, 'file_serial_global', text='serial')
-		else:
-			input.prop(settings, 'file_serial', text='serial')
+		input.prop(settings, 'file_serial', text='serial')
 	else:
 		input.prop(settings, 'output_file_serial', text='serial')
 
@@ -727,7 +722,7 @@ def renderkit_variable_ui(layout, context, paths="", postrender=True, noderender
 def render_variables_output_panel(self, context):
 	prefs = context.preferences.addons[__package__].preferences
 	
-	if prefs.render_variable_enable:
+	if prefs.variable_enable:
 		# Variable list UI
 		renderkit_variable_ui(self.layout, context, paths=bpy.context.scene.render.filepath, postrender=False, noderender=False)
 
@@ -736,10 +731,10 @@ def render_variables_output_panel(self, context):
 # Node output UI
 def render_variables_node_panel(self, context):
 	prefs = context.preferences.addons[__package__].preferences
-	compositing = context.scene.compositing_node_group
 	
-	if prefs.render_variable_enable and compositing:
-		active_node = compositing.nodes.active
+	if prefs.variable_enable:
+		# The active node of the node editor works for any compositing node group (including Blender 5.3+ compositor effects)
+		active_node = context.active_node
 		
 		# Check if the node is a File Output node
 		if isinstance(active_node, bpy.types.CompositorNodeOutputFile):
@@ -761,9 +756,9 @@ def render_variables_node_panel(self, context):
 			
 classes = [
 	RENDERKIT_OT_variable_copy,
-	RENDERKIT_OT_value_add,
-	RENDERKIT_OT_variables_popup,
-	RENDERKIT_OT_values_popup
+	RENDERKIT_OT_variable_value_add,
+	RENDERKIT_OT_variable_popup,
+	RENDERKIT_OT_variable_value_popup
 ]
 
 # Registered from the tab category set in the extension preferences

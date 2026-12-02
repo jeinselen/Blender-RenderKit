@@ -2,13 +2,13 @@
 import bpy
 from bpy.app.handlers import persistent
 import time
-import json
 
 # Local imports
 from .utility_image import save_image
 from .utility_log import save_log
 from .utility_notifications import render_notifications
 from . import utility_data
+from .utility_nodes import restore_file_output_nodes
 
 ###########################################################################
 # Post-render function
@@ -35,10 +35,7 @@ def _renderkit_end(scene):
 		prefs = bpy.context.preferences.addons[__package__].preferences
 	settings = scene.renderkit_settings
 	
-	# Reset sequence tracking and start frame
-#	settings.sequence_active = False
-#	settings.start_frame = -1
-	# UTILITY DATA RESET MOVED TO VERY END OF SCRIPT!
+	# Sequence tracking and start frame are reset by render_set_end at the very end of this function
 	
 	# FFmpeg processing is handled in the renderkit_frame_post function (render_1_frame.py) in order to properly support timeline segmentation
 	
@@ -47,7 +44,7 @@ def _renderkit_end(scene):
 	settings.total_render_time += render_time
 	
 	# If render variables are enabled, reset all output paths after rendering completes
-	if prefs.render_variable_enable:
+	if prefs.variable_enable:
 		
 		# Restore unprocessed file path if processing is enabled
 		if settings.output_file_path:
@@ -55,31 +52,9 @@ def _renderkit_end(scene):
 			# Clear output file path storage
 			settings.output_file_path = ""
 		
-		compositing = scene.compositing_node_group
-		
-		# Restore unprocessed node output file path if compositing is enabled and a file output node exists with the default node name
-		if scene.render.use_compositing and compositing and len(settings.output_file_nodes) > 2:
-			
-			# Get the JSON data from the preferences string where it was stashed
-			json_data = settings.output_file_nodes
-			
-			# If the JSON data is not empty, deserialize it and restore the node settings
-			if json_data:
-				node_settings = json.loads(json_data)
-				for node_name, node_data in node_settings.items():
-					node = compositing.nodes.get(node_name)
-					
-					# Check if the node is a File Output node and unmuted
-					if isinstance(node, bpy.types.CompositorNodeOutputFile) and not node.mute:
-						# Restore the values captured before rendering.
-						node.directory = node_data.get("directory", node.directory)
-						node.file_name = node_data.get("file_name", node.file_name)
-						
-						# Get output port data
-						output_port_data = node_data.get("outputs", {})
-						for i, port_data in output_port_data.items():
-								output_item = node.file_output_items[int(i)]
-								output_item.name = port_data.get("name", output_item.name)
+		# Restore unprocessed File Output node paths
+		if settings.output_file_nodes:
+			restore_file_output_nodes(utility_data.get_file_output_nodes(settings.output_file_nodes))
 			
 			# Clear output node storage
 			settings.output_file_nodes = ""
@@ -87,11 +62,11 @@ def _renderkit_end(scene):
 	# Features that require the project to be saved
 	if bpy.data.filepath:
 		# Save external log file
-		if prefs.external_log_file:
+		if prefs.log_file:
 			save_log(render_time)
 		
 		# Autosave rendered image
-		if prefs.enable_autosave_render:
+		if prefs.autosave_enable:
 			save_image(scene=scene, render_time=render_time)
 	
 	# Render complete notifications
@@ -102,7 +77,6 @@ def _renderkit_end(scene):
 	# This must be done after all other steps are completed
 	if utility_data.render_get_serial():
 		settings.output_file_serial += 1
-#		settings.serial_used = False
 		utility_data.render_set_serial(False)
 	
 	# Reset all render state values

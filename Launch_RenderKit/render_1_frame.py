@@ -1,14 +1,14 @@
 # General features
 import bpy
 from bpy.app.handlers import persistent
+import os
 import time
-import json
 
 # Local imports
 from .render_variables import replace_variables
 from .utility_ffmpeg import process_ffmpeg
-#from .utility_time import seconds_to_readable
 from . import utility_data
+from .utility_nodes import apply_file_output_variables
 
 ###########################################################################
 # During render functions
@@ -29,8 +29,6 @@ def _renderkit_frame_pre(scene):
 	settings = scene.renderkit_settings
 	
 	# If video sequence is inactive and our current frame is not our starting frame, assume we're rendering a sequence
-#	if not settings.sequence_active and settings.start_frame > -1 and settings.start_frame < scene.frame_current:
-#		settings.sequence_active = True
 	utility_data.render_set_sequence(scene.frame_current)
 	
 	# Save starting frame (this should only happen once during a sequence)
@@ -42,46 +40,21 @@ def _renderkit_frame_pre(scene):
 	prefs = utility_data.get_prefs()
 	if prefs is None:
 		prefs = bpy.context.preferences.addons[__package__].preferences
-	if prefs.render_variable_enable:
-		# Filter render output file path
-		if settings.output_file_path:
-			# Replace scene filepath output with the processed version from the original saved version
-			# Write only when the resolved value changes to avoid redundant per-frame RNA writes
-			new_filepath = replace_variables(scene, settings.output_file_path)
-			if scene.render.filepath != new_filepath:
-				scene.render.filepath = new_filepath
-		
-		# Filter compositing node file paths
-		compositing = scene.compositing_node_group
-		if scene.render.use_compositing and compositing and settings.output_file_nodes:
-			# Get the JSON data from the preferences string where it was stashed
-			json_data = settings.output_file_nodes
-			
-			# If the JSON data is not empty, deserialize it and update the string values with new variables
-			if json_data:
-				node_settings = json.loads(json_data)
-				
-				# Get node data
-				for node_name, node_data in node_settings.items():
-					node = compositing.nodes.get(node_name)
-					
-					# Check if the node is a File Output node and unmuted
-					if isinstance(node, bpy.types.CompositorNodeOutputFile) and not node.mute:
-						# Resolve original values each frame, writing only when they change.
-						new_directory = replace_variables(scene, node_data.get("directory", node.directory))
-						if node.directory != new_directory:
-							node.directory = new_directory
-						new_file_name = replace_variables(scene, node_data.get("file_name", node.file_name))
-						if node.file_name != new_file_name:
-							node.file_name = new_file_name
+	if prefs.variable_enable:
+		resolve_output_variables(scene, settings)
 
-						# Get output port data
-						output_port_data = node_data.get("outputs", {})
-						for i, port_data in output_port_data.items():
-								output_item = node.file_output_items[int(i)]
-								new_name = replace_variables(scene, port_data.get("name", output_item.name))
-								if output_item.name != new_name:
-									output_item.name = new_name
+def resolve_output_variables(scene, settings):
+	"""Replace variables in the render output path and File Output nodes, starting from the stored originals."""
+	# Filter render output file path
+	if settings.output_file_path:
+		# Write only when the resolved value changes to avoid redundant per-frame RNA writes
+		new_filepath = replace_variables(scene, settings.output_file_path)
+		if scene.render.filepath != new_filepath:
+			scene.render.filepath = new_filepath
+	
+	# Filter compositing node file paths
+	if scene.render.use_compositing and settings.output_file_nodes:
+		apply_file_output_variables(utility_data.get_file_output_nodes(settings.output_file_nodes), lambda value: replace_variables(scene, value))
 
 
 
@@ -129,7 +102,6 @@ def _renderkit_frame_post(scene):
 			utility_data.render_set_serial(True)
 	
 	# If sequence rendering is currently active
-#	if settings.sequence_active:
 	if utility_data.render_get_sequence():
 		# If it's not the last frame, estimate time remaining
 		if scene.frame_current < scene.frame_end:
@@ -140,9 +112,7 @@ def _renderkit_frame_post(scene):
 			# Multiply by number of frames assumed unrendered (does not account for previously completed frames beyond the current frame)
 			render_time *= scene.frame_end - scene.frame_current
 			# Store estimated render time remaining
-#			settings.estimated_time = seconds_to_readable(render_time)
 			utility_data.render_set_estimate(render_time)
-			# print('Estimated Time Remaining: ' + settings.estimated_time)
 		
 		# When the output path changes mid-sequence, previous segment (or end of timeline) has completed rendering and can be processed
 		if process_outputs and (segment_changed or last_frame):
@@ -160,3 +130,12 @@ def _renderkit_frame_post(scene):
 	if utility_data.render_get_sequence() and process_outputs and segment_changed and last_frame:
 		process_ffmpeg(scene, render_path=curr_path)
 		track_serial()
+	
+	# A one-frame timeline never becomes an active sequence, and Blender doesn't say whether a render is an animation,
+	# so treat it as a sequence when this render saved the frame image (batch stills also save images and are skipped)
+	if process_outputs and not utility_data.render_get_sequence() and scene.frame_start == scene.frame_end and not (settings.batch_active and settings.batch_range == 'IMAGE'):
+		frame_path = bpy.path.abspath(scene.render.frame_path(frame=scene.frame_current))
+		# One second of tolerance for file systems with coarse modification times
+		if os.path.isfile(frame_path) and os.path.getmtime(frame_path) >= utility_data.render_get_start_time() - 1.0:
+			process_ffmpeg(scene, render_path=curr_path)
+			track_serial()

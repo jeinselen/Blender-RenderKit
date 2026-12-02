@@ -14,7 +14,7 @@ def save_log(render_time=-1.0):
 	project_name = os.path.splitext(os.path.basename(bpy.data.filepath))[0]
 	
 	# Log file settings
-	logname = prefs.external_log_name
+	logname = prefs.log_name
 	logname = logname.replace("{{project}}", project_name)
 	logpath = os.path.join(os.path.dirname(bpy.data.filepath), logname) # Limited to locations local to the project file
 	logtitle = 'Total Render Time: '

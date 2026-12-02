@@ -18,7 +18,7 @@ class RENDERKIT_PT_display_total_time(bpy.types.Panel):
 	
 	@classmethod
 	def poll(cls, context):
-		return context.preferences.addons[__package__].preferences.show_total_render_time
+		return context.preferences.addons[__package__].preferences.display_total_time
 	
 	# def draw_header(self, context):
 		# self.layout.prop(bpy.context.scene.render, 'use_border', text='')
@@ -39,7 +39,7 @@ def render_display_time_remaining(self, context):
 #	prefs = context.preferences.addons[__package__].preferences
 #	settings = context.scene.renderkit_settings
 	
-	if context.preferences.addons[__package__].preferences.show_estimated_render_time and utility_data.render_get_sequence():
+	if context.preferences.addons[__package__].preferences.display_estimated_time and utility_data.render_get_sequence():
 		layout = self.layout
 #		layout.separator()
 		layout.label(text=str(seconds_to_readable(utility_data.render_get_estimate())), icon='TIME') # TIME SORTTIME MOD_TIME

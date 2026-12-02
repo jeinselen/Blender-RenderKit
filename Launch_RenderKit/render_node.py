@@ -16,6 +16,35 @@ import subprocess
 # Object types that may contain or generate mesh content (directly or via Geometry Nodes modifiers)
 RENDER_NODE_ITEM_TYPES = {'MESH', 'CURVE', 'SURFACE', 'META', 'FONT', 'CURVES', 'POINTCLOUD', 'VOLUME'}
 
+# Names of the temporary datablocks created during a bake
+TEMP_OBJECT_NAME = "RenderKit_RenderNodeTemp"
+TEMP_MESH_NAME = "RenderKit_RenderNodeTemp"
+TEMP_IMAGE_NAME = "RenderKit_RenderNodeImage"
+
+# Reason (2-3 words) the Render Node button can't be used, or None when everything is valid
+def render_node_invalid_reason(context):
+	scene = context.scene
+	settings = scene.renderkit_settings
+	obj = context.active_object
+	
+	if not hasattr(scene, 'cycles'):
+		return "Needs Cycles"
+	if not obj or obj.type not in RENDER_NODE_ITEM_TYPES:
+		return "Invalid Object"
+	if obj.hide_select or obj.hide_get() or obj.hide_viewport or obj.hide_render:
+		return "Hidden Object"
+	if not obj.active_material or not obj.active_material.node_tree:
+		return "No Material"
+	node = context.active_node
+	if not node:
+		return "No Node"
+	if settings.node_output not in [output.name for output in node.outputs]:
+		return "No Output"
+	uv_layers = getattr(obj.data, 'uv_layers', None)
+	if uv_layers is not None and not uv_layers.get(settings.node_uvmap):
+		return "No UV Map"
+	return None
+
 # Reset settings after bake success or failure
 class _BakeState:
 	"""Restore everything temporarily changed by a node bake."""
@@ -53,7 +82,7 @@ class _BakeState:
 		return self
 	
 	def __exit__(self, exc_type, exc_value, traceback):
-		# Attempt every restoration and report any incomplete cleanup.
+		# Attempt every restoration; report (but never raise) any incomplete cleanup so a saved bake isn't reported as failed
 		errors = []
 		def restore(action):
 			try:
@@ -69,6 +98,9 @@ class _BakeState:
 			restore(lambda: bpy.data.objects.remove(self.bake_obj))
 		if self.bake_mesh is not None:
 			restore(lambda: bpy.data.meshes.remove(self.bake_mesh))
+		# The view layer keeps an empty entry for the removed temporary object until it's updated, which breaks the selection restore below
+		if self.bake_obj is not None:
+			restore(self.context.view_layer.update)
 		for owner, name, value in self.scene_values:
 			restore(lambda owner=owner, name=name, value=value: setattr(owner, name, value))
 		if self.uv_layers is not None:
@@ -78,13 +110,13 @@ class _BakeState:
 		restore(lambda: [item.select_set(item in self.selected_objects) for item in self.context.view_layer.objects])
 		restore(lambda: setattr(self.context.view_layer.objects, 'active', self.active_object))
 		if errors:
-			raise RuntimeError("Node bake cleanup incomplete: " + "; ".join(errors))
+			print("Render Kit — Render Node cleanup incomplete: " + "; ".join(errors))
 		return False
 
 
 
-class RENDERKIT_OT_render_node(bpy.types.Operator):
-	bl_idname = "renderkit.render_node"
+class RENDERKIT_OT_node_render(bpy.types.Operator):
+	bl_idname = "renderkit.node_render"
 	bl_label = "Render Node"
 	bl_options = {'REGISTER', 'UNDO'}
 	
@@ -98,6 +130,23 @@ class RENDERKIT_OT_render_node(bpy.types.Operator):
 		except Exception as exc:
 			print(str(exc) + ' | Error in Render Kit — Render Node confirmation header')
 	
+	def set_progress(self, context, value, message):
+		"""Update the progress indicator and status bar message (progress is only drawn when the interface redraws)"""
+		try:
+			context.window_manager.progress_update(value)
+			if context.workspace:
+				context.workspace.status_text_set(f"Render Kit — Render Node: {message}")
+		except Exception:
+			pass
+	
+	def end_progress(self, context):
+		try:
+			context.window_manager.progress_end()
+			if context.workspace:
+				context.workspace.status_text_set(None)
+		except Exception:
+			pass
+	
 	def execute(self, context):
 		prefs = context.preferences.addons[__package__].preferences
 		settings = context.scene.renderkit_settings
@@ -106,10 +155,20 @@ class RENDERKIT_OT_render_node(bpy.types.Operator):
 		# Reset serial tracking
 		utility_data.render_set_serial(False)
 		
+		# Check that the Cycles add-on is enabled (baking reads and writes scene.cycles)
+		if not hasattr(scene, 'cycles'):
+			self.report({'ERROR'}, "Render Kit — Render Node requires the Cycles add-on to be enabled")
+			return {'CANCELLED'}
+		
 		# Check for active item that may have mesh content
 		obj = context.active_object
 		if not obj or obj.type not in RENDER_NODE_ITEM_TYPES or obj.hide_select or obj.hide_get() or obj.hide_viewport or obj.hide_render:
 			self.report({'ERROR'}, "Render Kit — Render Node no active compatible object selected or is hidden")
+			return {'CANCELLED'}
+		
+		# Check for an active material with a node tree
+		if not obj.active_material or not obj.active_material.node_tree:
+			self.report({'ERROR'}, "Render Kit — Render Node active item has no material with a node tree")
 			return {'CANCELLED'}
 		
 		# Check for active node
@@ -131,10 +190,13 @@ class RENDERKIT_OT_render_node(bpy.types.Operator):
 			self.report({'ERROR'}, f"Render Kit — Render Node UV map '{settings.node_uvmap}' not found")
 			return {'CANCELLED'}
 		
+		# Progress feedback (the bake blocks the interface, so show progress in the status bar)
+		window_manager = context.window_manager
+		window_manager.progress_begin(0, 100)
+		self.set_progress(context, 0, "Preparing")
+		
 		try:
 			with _BakeState(context, obj) as state:
-				# Keep one undo point for this operation.
-				bpy.ops.ed.undo_push()
 				obj.select_set(True)
 				
 				# Get the file path and do the initial variable replacement
@@ -158,6 +220,8 @@ class RENDERKIT_OT_render_node(bpy.types.Operator):
 				if obj.type != 'MESH':
 					mesh = bpy.data.meshes.new_from_object(obj.evaluated_get(context.evaluated_depsgraph_get()))
 					state.bake_mesh = mesh
+					if mesh is not None:
+						mesh.name = TEMP_MESH_NAME
 					if mesh is None or len(mesh.polygons) == 0:
 						self.report({'ERROR'}, "Render Kit — Render Node item does not generate any mesh faces to bake")
 						return {'CANCELLED'}
@@ -171,7 +235,7 @@ class RENDERKIT_OT_render_node(bpy.types.Operator):
 					else:
 						for index in range(len(mesh.materials)):
 							mesh.materials[index] = active_material
-					bake_obj = bpy.data.objects.new("RenderKit_RenderNodeTemp", mesh)
+					bake_obj = bpy.data.objects.new(TEMP_OBJECT_NAME, mesh)
 					state.bake_obj = bake_obj
 					bake_obj.matrix_world = obj.matrix_world
 					scene.collection.objects.link(bake_obj)
@@ -183,13 +247,15 @@ class RENDERKIT_OT_render_node(bpy.types.Operator):
 				
 				# Create render image
 				image = bpy.data.images.new(
-					name='RenderKit_RenderNodeImage',
+					name=TEMP_IMAGE_NAME,
 					width=settings.node_resolution_x,
 					height=settings.node_resolution_y,
 					alpha=True,
 					float_buffer=True,
 					tiled=False)
 				state.image = image
+				# New images default to opaque black; start fully transparent so uncovered UV space stays empty
+				image.generated_color = (0.0, 0.0, 0.0, 0.0)
 				if settings.node_format != 'OPEN_EXR':
 					image.use_half_precision = True
 				
@@ -212,9 +278,6 @@ class RENDERKIT_OT_render_node(bpy.types.Operator):
 				emission_node = False
 				diffuse_node = False
 				if output_socket:
-					# For further development of custom types, use these lines in the Blender Console:
-					# C.active_object.active_material.node_tree.nodes.active.outputs[0].name
-					# C.active_object.active_material.node_tree.nodes.active.outputs[0].type
 					if output_type == 'EMIT':
 						emission_node = node_tree.nodes.new(type='ShaderNodeEmission')
 						state.nodes.append(emission_node)
@@ -266,6 +329,7 @@ class RENDERKIT_OT_render_node(bpy.types.Operator):
 				utility_data.render_set_start_time(time.time())
 				
 				# Render to image
+				self.set_progress(context, 10, f"Baking {settings.node_resolution_x}×{settings.node_resolution_y} at {settings.node_samples} samples")
 				result = bpy.ops.object.bake(type=output_type, uv_layer=settings.node_uvmap)
 				if 'FINISHED' not in result:
 					raise RuntimeError(f"bake returned {result}")
@@ -285,6 +349,7 @@ class RENDERKIT_OT_render_node(bpy.types.Operator):
 				file_path = check_existing_and_increment(file_path, overwrite=settings.node_overwrite)
 				
 				# Save texture file
+				self.set_progress(context, 85, "Saving")
 				image.filepath_raw = file_path
 				image.file_format = settings.node_format
 				image.save()
@@ -324,6 +389,8 @@ class RENDERKIT_OT_render_node(bpy.types.Operator):
 			utility_data.render_set_serial(False)
 			self.report({'ERROR'}, f"Render Kit — Render Node failed: {exc}")
 			return {'CANCELLED'}
+		finally:
+			self.end_progress(context)
 		
 		# Provide success feedback
 		self.report({'INFO'}, f"Node render saved to {file_path}")
@@ -333,6 +400,9 @@ class RENDERKIT_OT_render_node(bpy.types.Operator):
 		return {'FINISHED'}
 	
 	def show_completion_popup(self, context, filepath, render_time):
+		# Opening a popup without a window (background mode or scripted calls) crashes Blender
+		if bpy.app.background or context.window is None:
+			return
 		def draw(self, context):
 			self.layout.label(text=filepath)
 		context.window_manager.popup_menu(draw, title="Render Node Completed " + seconds_to_readable(render_time), icon='NODE_TEXTURE') # NODE NODE_SEL NODETREE NODE_TEXTURE SHADING_RENDERED SHADING_TEXTURE
@@ -342,25 +412,32 @@ class RENDERKIT_OT_render_node(bpy.types.Operator):
 ###########################################################################
 # UI rendering classes
 
-class RENDERKIT_PT_render_node(bpy.types.Panel):
+class RENDERKIT_PT_node_render(bpy.types.Panel):
 	bl_label = "Render Node"
-	bl_idname = "RENDERKIT_PT_render_node"
+	bl_idname = "RENDERKIT_PT_node_render"
 	bl_space_type = 'NODE_EDITOR'
 	bl_region_type = 'UI'
 	bl_category = 'Node'
 	bl_order = 40
 	bl_options = {'DEFAULT_CLOSED'}
-	category_preference = "rendernode_category"
+	category_preference = "node_category"
 	
 	@classmethod
 	def poll(cls, context):
 		prefs = context.preferences.addons[__package__].preferences
 #		obj = context.active_object
-		return (prefs.rendernode_enable and context.space_data.tree_type == 'ShaderNodeTree' and context.object is not None and context.object.active_material is not None and context.active_object and context.active_object.type in RENDER_NODE_ITEM_TYPES and context.active_node)
+		return (prefs.node_enable and context.space_data.tree_type == 'ShaderNodeTree' and context.object is not None and context.object.active_material is not None and context.active_object and context.active_object.type in RENDER_NODE_ITEM_TYPES and context.active_node)
 	
 	def draw(self, context):
 		settings = context.scene.renderkit_settings
 		layout = self.layout
+		
+		# Baking requires the Cycles add-on
+		if not hasattr(context.scene, 'cycles'):
+			layout.label(text="Requires the Cycles add-on", icon='ERROR')
+			layout = layout.column()
+			layout.active = False
+			layout.enabled = False
 		
 		# Primary settings
 		if hasattr(context.active_object.data, 'uv_layers'):
@@ -369,28 +446,16 @@ class RENDERKIT_PT_render_node(bpy.types.Panel):
 			layout.prop(settings, "node_uvmap")
 		layout.prop_search(settings, "node_output", context.active_node, "outputs")
 		
-		# Render node button
+		# Render node button (disabled with a short reason when something is invalid)
 		button = layout.row()
-		obj = context.active_object
-		obj_valid = True if obj else False
-		if obj_valid:
-			if obj.type not in RENDER_NODE_ITEM_TYPES:
-				obj_valid = False
-			if obj.hide_select:
-				obj_valid = False
-			if obj.hide_get():
-				obj_valid = False
-			if obj.hide_viewport:
-				obj_valid = False
-			if obj.hide_render:
-				obj_valid = False
-		if settings.node_output not in [output.name for output in context.active_node.outputs] or not obj_valid or (hasattr(obj.data, 'uv_layers') and not obj.data.uv_layers.get(settings.node_uvmap)):
+		reason = render_node_invalid_reason(context)
+		if reason:
 			button.active = False
 			button.enabled = False
-		button.operator(RENDERKIT_OT_render_node.bl_idname)
+		button.operator(RENDERKIT_OT_node_render.bl_idname, text=reason if reason else RENDERKIT_OT_node_render.bl_label)
 		
 		# Additional settings
-		header, panel = layout.panel("render_node_subpanel", default_closed=True)
+		header, panel = layout.panel("node_render_subpanel", default_closed=True)
 		header.label(text="Settings")
 		if panel:
 			# Variable list UI
@@ -439,12 +504,12 @@ class RENDERKIT_PT_render_node(bpy.types.Panel):
 # Class Registration
 
 #def menu_func(self, context):
-#	self.layout.operator(RENDERKIT_OT_render_node.bl_idname)
+#	self.layout.operator(RENDERKIT_OT_node_render.bl_idname)
 
-classes = [RENDERKIT_OT_render_node]
+classes = [RENDERKIT_OT_node_render]
 
 # Registered from the tab category set in the extension preferences
-panels = [RENDERKIT_PT_render_node]
+panels = [RENDERKIT_PT_node_render]
 
 def register():
 	# Register classes

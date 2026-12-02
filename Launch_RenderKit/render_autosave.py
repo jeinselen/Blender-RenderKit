@@ -30,69 +30,40 @@ class RENDERKIT_PT_autosave_image(bpy.types.Panel):
 		prefs = context.preferences.addons[__package__].preferences
 		return (
 			# Check if autosaving images is enabled
-			prefs.enable_autosave_render
+			prefs.autosave_enable
 		)
 	
 	def draw(self, context):
-		prefs = context.preferences.addons[__package__].preferences
 		settings = context.scene.renderkit_settings
 		
 		layout = self.layout
 		layout.use_property_decorate = False  # No animation
 		
 		# Combine all used paths for variable checks
-		paths = ''
-		if prefs.override_autosave_render:
-			paths += prefs.file_location_global
-			if prefs.file_name_type_global == 'CUSTOM':
-				paths += prefs.file_name_custom_global
-		else:
-			paths += settings.file_location
-			if settings.file_name_type == 'CUSTOM':
-				paths += settings.file_name_custom
+		paths = settings.file_location
+		if settings.file_name_type == 'CUSTOM':
+			paths += settings.file_name_custom
 		
 		# Variable list UI
 		renderkit_variable_ui(layout, context, paths=paths, postrender=True, noderender=False, customserial=True)
 		
 		layout.use_property_split = True
 		
-		# File location with global override
-		if prefs.override_autosave_render:
-			override = layout.row()
-			override.use_property_split = True
-			override.active = False
-			override.prop(prefs, 'file_location_global')
-			if '{serial}' in prefs.file_location_global:
-				override.prop(prefs, "file_serial_global", text="")
-		else:
-			layout.use_property_split = False
-			layout.prop(settings, 'file_location', text="")
-			layout.use_property_split = True
+		# File location
+		layout.use_property_split = False
+		layout.prop(settings, 'file_location', text="")
+		layout.use_property_split = True
 		
-		# File name with global override
-		if prefs.override_autosave_render:
-			override = layout.row()
-			override.active = False
-			override.prop(prefs, 'file_name_type_global', icon='FILE_TEXT')
-			if prefs.file_name_type_global == 'CUSTOM':
-				override.prop(prefs, "file_name_custom_global", text='')
-				if '{serial}' in prefs.file_name_custom_global:
-					override.prop(prefs, "file_serial_global", text="")
-		else:
-			layout.prop(settings, 'file_name_type', icon='FILE_TEXT')
-			if settings.file_name_type == 'CUSTOM':
-				layout.prop(settings, 'file_name_custom')
+		# File name
+		layout.prop(settings, 'file_name_type', icon='FILE_TEXT')
+		if settings.file_name_type == 'CUSTOM':
+			layout.prop(settings, 'file_name_custom')
 		
-		# File format with global override
-		if prefs.override_autosave_render:
-			override = layout.row()
-			override.active = False
-			override.prop(prefs, 'file_format_global', icon='FILE_IMAGE')
-		else:
-			layout.prop(settings, 'file_format', icon='FILE_IMAGE')
+		# File format
+		layout.prop(settings, 'file_format', icon='FILE_IMAGE')
 		
 		# Multilayer EXR warning
-		if context.scene.render.image_settings.file_format == 'OPEN_EXR_MULTILAYER' and (prefs.file_format_global == 'SCENE' and prefs.override_autosave_render or settings.file_format == 'SCENE' and not prefs.override_autosave_render):
+		if context.scene.render.image_settings.file_format == 'OPEN_EXR_MULTILAYER' and settings.file_format == 'SCENE':
 			error = layout.box()
 			error.label(text="Python API can only save single layer EXR files")
 			error.label(text="Report: https://developer.blender.org/T71087")

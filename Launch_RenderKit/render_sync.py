@@ -119,8 +119,8 @@ def sync_renderkit_properties(src, dst):
 ###########################################################################
 # Operator
 
-class RENDERKIT_OT_sync_scene_settings(bpy.types.Operator):
-	bl_idname = "renderkit.sync_scene_settings"
+class RENDERKIT_OT_sync_settings(bpy.types.Operator):
+	bl_idname = "renderkit.sync_settings"
 	bl_label = "Apply to Scenes"
 	bl_description = "Copy the enabled property categories from the current scene to all checked target scenes"
 	bl_options = {'REGISTER', 'UNDO'}
@@ -204,7 +204,7 @@ class RENDERKIT_PT_render_sync(bpy.types.Panel):
 		row.scale_y = 1.5
 		row.enabled = (settings.sync_render or settings.sync_output or settings.sync_renderkit) and target_count > 0
 		row.operator(
-			RENDERKIT_OT_sync_scene_settings.bl_idname,
+			RENDERKIT_OT_sync_settings.bl_idname,
 			text="Apply to " + str(target_count) + (" Scene" if target_count == 1 else " Scenes"),
 			icon='CHECKMARK')
 
@@ -216,7 +216,7 @@ class RENDERKIT_PT_render_sync(bpy.types.Panel):
 # •Registration function
 # •Unregistration function
 
-classes = (RENDERKIT_OT_sync_scene_settings, RENDERKIT_PT_render_sync)
+classes = (RENDERKIT_OT_sync_settings, RENDERKIT_PT_render_sync)
 
 def register():
 	# Register classes

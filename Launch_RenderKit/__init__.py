@@ -60,35 +60,35 @@ class RENDERKIT_AP_preferences(bpy.types.AddonPreferences):
 		# Consider adding search_options=(list of currently available tabs) for easier operation
 	
 	# Render node
-	rendernode_enable: BoolProperty(
+	node_enable: BoolProperty(
 		name='Render Node',
 		description='Adds node baking to the Node Properties panel of the material editor',
 		default=True)
 	
-	def update_rendernode_category(self, context):
+	def update_node_category(self, context):
 		utility_panel.register_panels(render_node.panels)
 	
-	rendernode_category: StringProperty(
+	node_category: StringProperty(
 		name="Node Editor",
 		description="Choose a node editor tab category for the render node panel to be placed in, or leave empty to hide the panel",
 		default="Node",
-		update=update_rendernode_category)
+		update=update_node_category)
 		# Consider adding search_options=(list of currently available tabs) for easier operation
 	
 	# Render screenshot
-	renderscreenshot_enable: BoolProperty(
+	screenshot_enable: BoolProperty(
 		name='Render Screenshot',
 		description='Adds high-resolution node tree screenshot export to the node editor sidebar',
 		default=True)
 	
-	def update_renderscreenshot_category(self, context):
+	def update_screenshot_category(self, context):
 		utility_panel.register_panels(render_screenshot.panels)
 	
-	renderscreenshot_category: StringProperty(
+	screenshot_category: StringProperty(
 		name="Node Editor",
 		description="Choose a node editor tab category for the render screenshot panel to be placed in, or leave empty to hide the panel",
 		default="Node",
-		update=update_renderscreenshot_category)
+		update=update_screenshot_category)
 	
 	# Render node settings (auto process output images)
 	magick_location: StringProperty(
@@ -166,7 +166,7 @@ class RENDERKIT_AP_preferences(bpy.types.AddonPreferences):
 	########## Render Variables and Autosave ##########
 	
 	# Render variables
-	render_variable_enable: BoolProperty(
+	variable_enable: BoolProperty(
 		name='Render Variables',
 		description='Implements dynamic keywords in the Output directory and Compositing tab "File Output" nodes',
 		default=True)
@@ -216,71 +216,28 @@ class RENDERKIT_AP_preferences(bpy.types.AddonPreferences):
 			self.ffmpeg_location_previous = self.ffmpeg_location
 	
 	# Autosave images
-	enable_autosave_render: BoolProperty(
+	autosave_enable: BoolProperty(
 		name="Autosave Images",
 		description="Automatically saves numbered or dated images in a directory alongside the project file or in a custom location",
 		default=True)
-	
-	# Override individual project autosave location and file name settings
-	override_autosave_render: BoolProperty(
-		name="Global Override",
-		description="Show available global override values, replacing local project settings",
-		default=False)
-	file_location_global: StringProperty(
-		name="Global File Location",
-		description="Leave a single forward slash to auto generate folders alongside project files",
-		subtype="DIR_PATH",
-		options={'OUTPUT_PATH','PATH_SUPPORTS_BLEND_RELATIVE','SUPPORTS_TEMPLATES'},
-		default="/",
-		maxlen=4096)
-	file_name_type_global: EnumProperty(
-		name='Global File Name',
-		description='Autosaves files with the project name and serial number, project name and date, or custom naming pattern',
-		items=[
-			('SERIAL', 'Project Name + Serial Number', 'Save files with a sequential serial number'),
-			('DATE', 'Project Name + Date & Time', 'Save files with the local date and time'),
-			('RENDER', 'Project Name + Render Engine + Render Time', 'Save files with the render engine and render time'),
-			('CUSTOM', 'Custom String', 'Save files with a custom string format'),
-			],
-		default='SERIAL')
-	file_name_custom_global: StringProperty(
-		name="Global Custom String",
-		description="Format a custom string using the variables listed below",
-		subtype="FILE_NAME",
-		options={'SUPPORTS_TEMPLATES'},
-		default="{{project}}-{{serial}}",
-		maxlen=4096)
-	file_serial_global: IntProperty(
-		name="Global Serial Number",
-		description="Current serial number, automatically increments with every render (must be manually updated when installing a plugin update)")
-	file_format_global: EnumProperty(
-		name='Global File Format',
-		description='Image format used for the automatically saved render files',
-		items=[
-			('SCENE', 'Project Setting', 'Same format as set in output panel'),
-			('PNG', 'PNG', 'Save as png'),
-			('JPEG', 'JPEG', 'Save as jpeg'),
-			('OPEN_EXR', 'OpenEXR', 'Save as exr'),
-			],
-		default='PNG')
 	
 	
 	
 	########## Render Time Tracking ##########
 	
-	show_estimated_render_time: BoolProperty(
+	display_estimated_time: BoolProperty(
 		name="Show Estimated Render Time",
 		description='Adds estimated remaining render time display to the image editor menu bar while rendering',
 		default=True)
-	show_total_render_time: BoolProperty(
+	display_total_time: BoolProperty(
 		name="Show Project Render Time",
 		description='Displays the total time spent rendering a project in the output panel',
 		default=True)
-	external_log_file: BoolProperty(
+	log_file: BoolProperty(
 		name="Save External Render Time Log",
 		description='Saves the total time spent rendering to an external log file',
 		default=True)
-	external_log_name: StringProperty(
+	log_name: StringProperty(
 		name="File Name",
 		description="Log file name; use {{project}} for per-project tracking, remove it for per-directory tracking",
 		default="RenderKit-TotalTime.txt",
@@ -291,7 +248,7 @@ class RENDERKIT_AP_preferences(bpy.types.AddonPreferences):
 	
 	########## Render Completed Notifications ##########
 	
-	minimum_time: IntProperty(
+	notify_minimum_time: IntProperty(
 		name="Minimum Render Time",
 		description="Minimum rendering time required before notifications will be enabled, in seconds",
 		default=300)
@@ -368,25 +325,25 @@ class RENDERKIT_AP_preferences(bpy.types.AddonPreferences):
 		input.prop(self, "batch_category", text="", icon="VIEW3D")
 		
 		# Render Screenshot settings
-		grid0.prop(self, "renderscreenshot_enable")
+		grid0.prop(self, "screenshot_enable")
 		input = grid0.row()
-		if not self.renderscreenshot_enable:
+		if not self.screenshot_enable:
 			input.active = False
 			input.enabled = False
-		input.prop(self, "renderscreenshot_category", text="", icon="NODETREE")
+		input.prop(self, "screenshot_category", text="", icon="NODETREE")
 		
 		# Render Node settings
-		grid0.prop(self, "rendernode_enable")
+		grid0.prop(self, "node_enable")
 		input = grid0.row()
-		if not self.rendernode_enable:
+		if not self.node_enable:
 			input.active = False
 			input.enabled = False
-		input.prop(self, "rendernode_category", text="", icon="NODETREE")
+		input.prop(self, "node_category", text="", icon="NODETREE")
 		
 		# Render Node ImageMagick settings
 		grid0.separator()
 		input = grid0.grid_flow(row_major=True, columns=2, even_columns=True, even_rows=False, align=False)
-		if not self.rendernode_enable:
+		if not self.node_enable:
 			input.active = False
 			input.enabled = False
 		input.prop(self, "magick_location", text="")
@@ -418,9 +375,9 @@ class RENDERKIT_AP_preferences(bpy.types.AddonPreferences):
 		layout.label(text="Saving", icon="FILE_FOLDER") # CURRENT_FILE FILE_CACHE FILE_FOLDER FILEBROWSER
 		grid1 = layout.grid_flow(row_major=True, columns=2, even_columns=True, even_rows=False, align=False)
 		
-		grid1.prop(self, "render_variable_enable")
+		grid1.prop(self, "variable_enable")
 		input = grid1.row()
-		if not self.render_variable_enable:
+		if not self.variable_enable:
 			input.active = False
 			input.enabled = False
 		input.prop(self, "variable_category", text="", icon="VIEW3D")
@@ -439,41 +396,8 @@ class RENDERKIT_AP_preferences(bpy.types.AddonPreferences):
 			input.label(text="✘ missing")
 		
 		# Autosave Images
-		grid1.prop(self, "enable_autosave_render")
-		input = grid1.row()
-		if not self.enable_autosave_render:
-			input.active = False
-			input.enabled = False
-		input.prop(self, "override_autosave_render")
-		
-		# Global Override
-		if self.enable_autosave_render and self.override_autosave_render:
-			# Layout within single parent grid space
-			grid1.separator()
-			subgrid = grid1.column()
-			
-			# File location
-			input = subgrid.column(align=True)
-			input.prop(self, "file_location_global", text='')
-			# Display global serial number if used
-			if '{serial}' in self.file_location_global:
-				input.prop(self, "file_serial_global")
-			
-			# File name
-			input = subgrid.column(align=True)
-			input.prop(self, "file_name_type_global", text='', icon='FILE_TEXT')
-			if (self.file_name_type_global == 'CUSTOM'):
-				input.prop(self, "file_name_custom_global", text='')
-				if self.file_name_type_global == 'CUSTOM' and '{serial}' in self.file_name_custom_global:
-					input.prop(self, "file_serial_global")
-			
-			# File format
-			input = subgrid.column()
-			input.prop(self, "file_format_global", text='', icon='FILE_IMAGE')
-			if self.file_format_global == 'SCENE' and context.scene.render.image_settings.file_format == 'OPEN_EXR_MULTILAYER':
-				error = input.box()
-				error.label(text="Python API can only save single layer EXR files")
-				error.label(text="Report: https://developer.blender.org/T71087")
+		grid1.prop(self, "autosave_enable")
+		grid1.separator()
 		
 		
 		
@@ -484,22 +408,22 @@ class RENDERKIT_AP_preferences(bpy.types.AddonPreferences):
 		grid2 = layout.grid_flow(row_major=True, columns=2, even_columns=True, even_rows=False, align=False)
 		
 		# Render time preferences
-		grid2.prop(self, "show_estimated_render_time")
+		grid2.prop(self, "display_estimated_time")
 		grid2.separator()
 		
-		grid2.prop(self, "show_total_render_time")
+		grid2.prop(self, "display_total_time")
 		input = grid2.column()
-		if not self.show_total_render_time:
+		if not self.display_total_time:
 			input.active = False
 			input.enabled = False
 		input.prop(settings, 'total_render_time')
 		
-		grid2.prop(self, "external_log_file")
+		grid2.prop(self, "log_file")
 		input = grid2.column()
-		if not self.external_log_file:
+		if not self.log_file:
 			input.active = False
 			input.enabled = False
-		input.prop(self, "external_log_name", text='')
+		input.prop(self, "log_name", text='')
 		
 		
 		
@@ -512,7 +436,7 @@ class RENDERKIT_AP_preferences(bpy.types.AddonPreferences):
 		# Minimum render time before notifications are enabled
 		row1 = grid3.grid_flow(row_major=True, columns=2, even_columns=True, even_rows=False, align=False)
 		row1.label(text="Render Completed Notifications")
-		row1.prop(self, "minimum_time", icon="TIME")
+		row1.prop(self, "notify_minimum_time", icon="TIME")
 		
 		# Pushover notifications
 		grid3.prop(self, "pushover_enable")
@@ -939,10 +863,12 @@ classes = (RENDERKIT_AP_preferences, RENDERKIT_PG_settings)
 
 
 
-# Command line tool locations are checked after registration (the add-on preferences entry may not exist yet during register)
+# Renamed preferences are migrated and command line tool locations are checked after registration (the add-on preferences entry may not exist yet during register)
 def renderkit_check_tools():
 	try:
 		prefs = bpy.context.preferences.addons[__package__].preferences
+		# Copy values from renamed preferences (changing a category re-registers its panel)
+		utility_migration.migrate_preferences(prefs)
 		prefs.check_magick_location()
 		prefs.check_ffmpeg_location()
 		prefs.check_voice_location()

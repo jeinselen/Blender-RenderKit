@@ -8,7 +8,6 @@ import traceback
 
 # Local imports
 from .render_variables import replace_variables
-from . import utility_data
 
 # Image extension list (used when generating serial numbers based on existing files)
 IMAGE_EXTENSIONS = (
@@ -28,11 +27,6 @@ IMAGE_EXTENSIONS = (
 # Multilayer EXR files are not supported via the Python API - https://developer.blender.org/T71087
 
 def save_image(scene, render_time=-1.0, serial=-1):
-	# Use preferences cached at render_init to avoid bpy.context access in the
-	# render_complete handler; fall back to a direct lookup outside a render
-	prefs = utility_data.get_prefs()
-	if prefs is None:
-		prefs = bpy.context.preferences.addons[__package__].preferences
 #	scene = bpy.context.scene
 	settings = scene.renderkit_settings
 	
@@ -44,11 +38,8 @@ def save_image(scene, render_time=-1.0, serial=-1):
 	original_colormode = scene.render.image_settings.color_mode
 	original_colordepth = scene.render.image_settings.color_depth
 	
-	# Set up render output formatting with override
-	if prefs.override_autosave_render:
-		file_format = prefs.file_format_global
-	else:
-		file_format = settings.file_format
+	# Set up render output formatting
+	file_format = settings.file_format
 	
 	if file_format == 'JPEG':
 		scene.render.image_settings.file_format = 'JPEG'
@@ -59,11 +50,8 @@ def save_image(scene, render_time=-1.0, serial=-1):
 	
 	extension = scene.render.file_extension
 	
-	# Get location variable with override and project path replacement
-	if prefs.override_autosave_render:
-		filepath = prefs.file_location_global
-	else:
-		filepath = settings.file_location
+	# Get location variable and project path replacement
+	filepath = settings.file_location
 		
 	# If the file path contains one or fewer characters, replace it with the project path
 	if len(filepath) <= 1:
@@ -73,17 +61,12 @@ def save_image(scene, render_time=-1.0, serial=-1):
 	filepath = bpy.path.abspath(filepath)
 	
 	# Process elements that aren't available in the global variable replacement
-	# The autosave serial number and override are separate from the project serial number
-	serial_used_global = False
+	# The autosave serial number is separate from the project serial number
 	serial_used = False
 	serial_number = -1
 	if '{serial}' in filepath:
-		if prefs.override_autosave_render:
-			serial_number = prefs.file_serial_global
-			serial_used_global = True
-		else:
-			serial_number = settings.file_serial
-			serial_used = True
+		serial_number = settings.file_serial
+		serial_used = True
 	
 	# Replace global variables in the output path string
 	filepath = replace_variables(scene, filepath, render_time=render_time, serial=serial_number)
@@ -92,11 +75,8 @@ def save_image(scene, render_time=-1.0, serial=-1):
 	if not os.path.exists(filepath):
 		os.makedirs(filepath)
 	
-	# Get file name type with override
-	if prefs.override_autosave_render:
-		file_name_type = prefs.file_name_type_global
-	else:
-		file_name_type = settings.file_name_type
+	# Get file name type
+	file_name_type = settings.file_name_type
 	
 	# Create the output file name string
 	if file_name_type == 'SERIAL':
@@ -123,26 +103,17 @@ def save_image(scene, render_time=-1.0, serial=-1):
 	elif file_name_type == 'RENDER':
 		filename = '{{project}} {{engine}} {{duration}}'
 	else:
-		# Load custom file name with override
-		if prefs.override_autosave_render:
-			filename = prefs.file_name_custom_global
-		else:
-			filename = settings.file_name_custom
+		# Load custom file name
+		filename = settings.file_name_custom
 			
 	if '{serial}' in filename:
-		if prefs.override_autosave_render:
-			serial_number = prefs.file_serial_global
-			serial_used_global = True
-		else:
-			serial_number = settings.file_serial
-			serial_used = True
+		serial_number = settings.file_serial
+		serial_used = True
 			
 	# Replace global variables in the output name string
 	filename = replace_variables(scene, filename, render_time=render_time, serial=serial_number)
 	
-	# Finish local and global serial number updates
-	if serial_used_global:
-		prefs.file_serial_global += 1
+	# Finish serial number update
 	if serial_used:
 		settings.file_serial += 1
 		

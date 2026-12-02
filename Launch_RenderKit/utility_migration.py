@@ -7,27 +7,104 @@ from bpy.app.handlers import persistent
 # •Runs shortly after registration (bpy.data may be restricted during register) and again after every file load
 #
 # Raw stored values carry over directly because property identifiers and enum item order are unchanged
-# Add-on preferences cannot be migrated from Python, so renamed preferences revert to their defaults
+# •Renamed add-on preferences (0.4.x naming pass) are copied from their old names in migrate_preferences()
+
+LEGACY_NAME = "render_kit_settings"
+SETTINGS_NAME = "renderkit_settings"
+
+# Convert an ID property value into plain Python data that can be assigned back
+def _plain(value):
+	if hasattr(value, "keys") and hasattr(value, "items"):
+		return {key: _plain(item) for key, item in value.items()}
+	if hasattr(value, "to_list"):
+		return value.to_list()
+	if isinstance(value, (str, bytes)):
+		return value
+	try:
+		return [_plain(item) for item in value]
+	except TypeError:
+		return value
 
 def migrate_scene_settings():
 	for scene in bpy.data.scenes:
-		legacy = scene.get("render_kit_settings")
-		if legacy is None:
+		# Linked (library) scenes can't be written to
+		if scene.library is not None:
 			continue
 		try:
-			legacy = legacy.to_dict()
-			settings = scene.renderkit_settings
-			known = settings.bl_rna.properties.keys()
-			for key, value in legacy.items():
-				if key in known:
-					try:
-						settings[key] = value
-					except Exception:
-						pass
-			del scene["render_kit_settings"]
+			# Blender 5.0+ stores properties registered through bpy.props in a separate "system" group,
+			# while earlier files (and plain custom properties) use the datablock itself
+			# Lookups never create the system group (that would mark the scene as changed)
+			system = scene.bl_system_properties_get(do_create=False)
+			sources = [storage for storage in (scene, system) if storage is not None and LEGACY_NAME in storage.keys()]
+			if not sources:
+				continue
+			
+			known = scene.renderkit_settings.bl_rna.properties.keys()
+			
+			# Merge values from every location, with the system group taking priority (listed last)
+			legacy = {}
+			for storage in sources:
+				for key, value in _plain(storage[LEGACY_NAME]).items():
+					if key in known:
+						legacy[key] = value
+			
+			# Only the presence of a key means it was set in the new group. Its value
+			# may intentionally be zero, False, or an empty string/list.
+			system = scene.bl_system_properties_get(do_create=True)
+			current = _plain(system[SETTINGS_NAME]) if SETTINGS_NAME in system.keys() else {}
+			merged = {**legacy, **current}
+			
+			# Group values can't be assigned over an existing group
+			if SETTINGS_NAME in system.keys():
+				del system[SETTINGS_NAME]
+			system[SETTINGS_NAME] = merged
+			
+			# Remove the legacy values from both locations
+			for storage in sources:
+				del storage[LEGACY_NAME]
 		except Exception as exc:
 			print(str(exc) + " | Error in Render Kit: failed to migrate legacy scene settings for " + scene.name)
 	return None
+
+###########################################################################
+# Preference migration
+# •Renamed add-on preferences keep their old values in the preferences file under the old key
+# •Blender 5.x exposes unregistered values through the "system" properties of the preferences entry
+# •Old values are copied to the new name (unless the new name was already set) and then removed
+
+PREFERENCE_RENAMES = {
+	"rendernode_enable": "node_enable",
+	"rendernode_category": "node_category",
+	"renderscreenshot_enable": "screenshot_enable",
+	"renderscreenshot_category": "screenshot_category",
+	"render_variable_enable": "variable_enable",
+	"enable_autosave_render": "autosave_enable",
+	"show_estimated_render_time": "display_estimated_time",
+	"show_total_render_time": "display_total_time",
+	"minimum_time": "notify_minimum_time",
+	"external_log_file": "log_file",
+	"external_log_name": "log_name",
+}
+
+def migrate_preferences(prefs):
+	"""Copy renamed preference values to their new names. Returns the list of new names that were set."""
+	migrated = []
+	try:
+		system = prefs.bl_system_properties_get(do_create=False)
+		if system is None:
+			return migrated
+		for old_name, new_name in PREFERENCE_RENAMES.items():
+			stored = system.keys()
+			if old_name not in stored:
+				continue
+			# Values explicitly set under the new name always win
+			if new_name not in stored:
+				setattr(prefs, new_name, system[old_name])
+				migrated.append(new_name)
+			del system[old_name]
+	except Exception as exc:
+		print(str(exc) + " | Error in Render Kit: failed to migrate renamed preferences")
+	return migrated
 
 @persistent
 def migrate_load_post(filepath):

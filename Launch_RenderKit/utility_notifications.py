@@ -28,7 +28,7 @@ NOTIFICATION_TIMEOUT = 20
 def render_notifications(scene, render_time=-1.0):
 	prefs = bpy.context.preferences.addons[__package__].preferences
 	
-	if render_time > float(prefs.minimum_time):
+	if render_time > float(prefs.notify_minimum_time):
 		
 		# Build and send Pushover notification (snapshot preference values on the main thread)
 		# The bpy.app.online_access gate is REQUIRED by Blender's extension policy

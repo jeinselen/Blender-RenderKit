@@ -205,6 +205,47 @@ These latter two methods will not connect to the centralised repository here on 
 
 
 
+## Blender Version Support:
+
+Blender 5.2.0 is the minimum version. A few features use Blender 5.3 APIs when they're available, and fall back to Blender 5.2 behaviour otherwise:
+
+- **Compositor effects:** in Blender 5.3+, render variables are processed in File Output nodes of every compositor effect enabled for rendering. Blender 5.2 only has the single scene compositing node group.
+- **Render Node colour space:** in Blender 5.3+, the sRGB and Non-Color overrides use the OCIO-independent `interop_id`, so they work with any OCIO configuration. Blender 5.2 sets the colour space by name, which requires the active OCIO configuration to include colour spaces named "sRGB" and "Non-Color".
+- **Render Settings Sync:** in Blender 5.3+, the sequencer colour space is copied by `interop_id` first, then by name. Blender 5.2 copies it by name only.
+
+
+
+## Changelog:
+
+- ### 0.4.x
+    - **Breaking:** naming convention pass. Settings and preferences now use `<feature>_<property>` names, and operators use `renderkit.<feature>_<action>`.
+        - Preferences are migrated automatically (values are copied from the old names the first time the add-on loads), so no settings should need to be re-entered. FFmpeg and ImageMagick locations and Pushover keys were not renamed.
+        - Operators and panels can't be migrated; custom keymaps, Quick Favorites, scripts, and panel collapse states that use the old names need to be set up again:
+            - `renderkit.render_node` → `renderkit.node_render`
+            - `renderkit.render_screenshot` → `renderkit.screenshot_render`
+            - `renderkit.sync_scene_settings` → `renderkit.sync_settings`
+            - `renderkit.variables_popup` → `renderkit.variable_popup`
+            - `renderkit.values_popup` → `renderkit.variable_value_popup`
+            - `renderkit.value_add` → `renderkit.variable_value_add`
+            - Panels `RENDERKIT_PT_render_node` → `RENDERKIT_PT_node_render` and `RENDERKIT_PT_render_screenshot` → `RENDERKIT_PT_screenshot_render`
+        - Renamed preferences (for scripts that read them): `rendernode_*` → `node_*`, `renderscreenshot_*` → `screenshot_*`, `render_variable_enable` → `variable_enable`, `enable_autosave_render` → `autosave_enable`, `show_estimated_render_time` → `display_estimated_time`, `show_total_render_time` → `display_total_time`, `minimum_time` → `notify_minimum_time`, `external_log_file` / `external_log_name` → `log_file` / `log_name`.
+    - **Fixed:** Render Node removes leftover temporary objects, meshes, and images from an interrupted bake before starting.
+    - **Fixed:** File Output items are restored by their socket identifier instead of list position, so adding or removing items during a render no longer restores the wrong names.
+    - **Improved:** File Output storage is parsed once per render instead of every frame.
+    - **Improved:** the Render Node button shows a short reason (such as "No UV Map" or "Hidden Object") when it is disabled, and baking reports progress in the status bar.
+    - **Removed:** the global autosave override (add-on preference "Global Override" and its global file location, file name, serial number, and file format settings). Autosave images now always use the scene's Autosave Images settings; anyone relying on the override needs to set the autosave location, file name, and format in each project's Output Properties instead.
+    - **Fixed:** Render Node reports a clear error (and the panel is disabled) when the Cycles add-on is not enabled.
+    - **Fixed:** Render Proxy Animation restores all temporary settings even if rendering fails, and only changes EEVEE samples when the proxy engine is EEVEE.
+    - **Fixed:** output paths left behind by an interrupted render (such as a crash) are restored before the next render starts.
+    - **Fixed:** settings from the legacy `render_kit_settings` group are migrated from files saved in Blender 5.x.
+    - **Fixed:** running Render Node from a script in background mode no longer crashes Blender (the completion popup is skipped when there's no window).
+    - **Fixed:** Render Node restores the original selection after baking a non-mesh item (curves, text, Geometry Nodes output).
+    - **Fixed:** `{{marker}}` variables return "none" in scenes without timeline markers, matching other variables with no data.
+    - **Fixed:** render times just under a whole second (such as 59.999) round up correctly instead of showing "59.100".
+    - **Fixed:** Autosave Videos processes animation renders of a one-frame timeline (single-frame copy or video), which were previously skipped.
+
+
+
 ## Notes:
 
 Software is provided as-is with no warranty or provision of suitability. These are internal tools and are shared because we want to support an open community. Bug reports are welcomed, but we cannot commit to fixing or adding features. Not all features may be actively maintained, as they're updated on an as-needed basis.
