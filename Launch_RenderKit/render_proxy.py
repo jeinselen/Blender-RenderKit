@@ -114,14 +114,6 @@ def register():
 		km = wm.keyconfigs.addon.keymaps.new(name='Screen Editing', space_type='EMPTY')
 		kmi = km.keymap_items.new(render_proxy_start.bl_idname, 'RET', 'PRESS', oskey=True, alt=True, shift=True)
 		keymaps.append((km, kmi))
-	if kc:
-		km = wm.keyconfigs.addon.keymaps.new(name='Screen Editing', space_type='EMPTY')
-		kmi = km.keymap_items.new(render_proxy_start.bl_idname, 'RET', 'PRESS', ctrl=True, alt=True, shift=True)
-		keymaps.append((km, kmi))
-	if kc:
-		km = wm.keyconfigs.addon.keymaps.new(name='Screen Editing', space_type='EMPTY')
-		kmi = km.keymap_items.new(render_proxy_start.bl_idname, 'RET', 'PRESS', oskey=True, alt=True, shift=True)
-		keymaps.append((km, kmi))
 
 def unregister():
 	# Remove keymaps

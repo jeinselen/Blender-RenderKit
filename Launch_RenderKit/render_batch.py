@@ -373,7 +373,7 @@ class batch_camera_update(bpy.types.Operator):
 	bl_description = "Update batch rendering camera"
 	bl_space_type = "VIEW_3D"
 	
-	list_offset: bpy.props.IntProperty() = 0
+	list_offset: bpy.props.IntProperty(default=0)
 	
 	@classmethod
 	def poll(cls, context):

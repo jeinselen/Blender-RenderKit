@@ -216,11 +216,22 @@ class RENDERKIT_OT_render_node(bpy.types.Operator):
 		scene.render.bake.use_selected_to_active = False
 		scene.render.bake.use_split_materials = False
 		
-		# Set color space override
+		# Set color space override (prefer Blender 5.3+ OCIO-independent interop_id, fall back to name)
+		target_colorspace = None
 		if settings.node_colorspace != 'AUTO':
-			image.colorspace_settings.name = settings.node_colorspace
+			target_colorspace = settings.node_colorspace
 		elif output_type == 'NORMAL' or source_node.label.lower() == 'normal' or source_node.label.lower() == 'orm':
-			image.colorspace_settings.name = 'Non-Color'
+			target_colorspace = 'Non-Color'
+		if target_colorspace:
+			interop_map = {'sRGB': 'srgb_rec709_display', 'Non-Color': 'data'}
+			interop_id = interop_map.get(target_colorspace)
+			if interop_id and hasattr(image.colorspace_settings, 'interop_id'):
+				try:
+					image.colorspace_settings.interop_id = interop_id
+				except Exception:
+					pass
+			if getattr(image.colorspace_settings, 'interop_id', 'NONE') != interop_id:
+				image.colorspace_settings.name = target_colorspace
 		
 		# Start render time
 #		settings.start_time = str(time.time())

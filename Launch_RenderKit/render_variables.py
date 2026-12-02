@@ -137,6 +137,8 @@ def replaceVariables(scene, string, render_time=-1.0, serial=-1, socket=''):
 		
 		# General features
 		renderSamples = str(scene.eevee.taa_render_samples)
+		if getattr(scene.eevee, 'time_limit', 0) > 0:
+			renderSamples += '+' + str("%.2f" % scene.eevee.time_limit) + 's'
 		if scene.eevee.use_shadows:
 			renderSamples += '+Shadows'
 			renderSamples += '+' + str(scene.eevee.shadow_ray_count)

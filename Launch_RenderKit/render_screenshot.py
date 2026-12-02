@@ -159,6 +159,7 @@ class RENDERKIT_OT_render_screenshot(bpy.types.Operator):
 		orig_cx = (x0 + x1) * 0.5
 		orig_cy = (y0 + y1) * 0.5
 		orig_show_path = getattr(space.overlay, "show_context_path", None)
+		orig_show_text = getattr(space.overlay, "show_text_info", None)
 
 		# Fullscreen/focus mode gives each tile far more framebuffer pixels at the same
 		# node-space scale: fewer tiles, fewer seams, often a single capture. Only enter
@@ -190,9 +191,11 @@ class RENDERKIT_OT_render_screenshot(bpy.types.Operator):
 			if not area or not region:
 				raise RuntimeError("lost the node editor during capture")
 
-			# Hide the breadcrumb/context-path overlay so it cannot occlude nodes
+			# Hide the breadcrumb/context-path and text-info overlays so they cannot occlude nodes
 			if orig_show_path is not None:
 				space.overlay.show_context_path = False
+			if orig_show_text is not None:
+				space.overlay.show_text_info = False
 
 			# Calibrate: request the target zoom and read back what Blender allowed. The
 			# node editor clamps to a hard ~2.31 ppu ceiling, so measuring the actual
@@ -270,7 +273,7 @@ class RENDERKIT_OT_render_screenshot(bpy.types.Operator):
 			capture_error = str(exc)
 			print(str(exc) + " | Error in Render Kit: screenshot capture failed")
 		finally:
-			self._restore_ui(context, window, space, orig_show_path, entered_fullscreen, orig_ppu, orig_cx, orig_cy)
+			self._restore_ui(context, window, space, orig_show_path, orig_show_text, entered_fullscreen, orig_ppu, orig_cx, orig_cy)
 
 		if capture_error is not None or canvas is None:
 			self.report({'ERROR'}, "Render Kit — Render Screenshot failed during capture (see console)")
@@ -286,12 +289,17 @@ class RENDERKIT_OT_render_screenshot(bpy.types.Operator):
 		self.show_completion_popup(context, file_path, out_w, out_h, render_time)
 		return {'FINISHED'}
 
-	def _restore_ui(self, context, window, space, orig_show_path, entered_fullscreen, orig_ppu, orig_cx, orig_cy):
+	def _restore_ui(self, context, window, space, orig_show_path, orig_show_text, entered_fullscreen, orig_ppu, orig_cx, orig_cy):
 		# Undo overlay, workspace, and view changes; safe regardless of how far the
 		# capture progressed. Runs in a finally block so a mid-capture error still cleans up.
 		if orig_show_path is not None and space:
 			try:
 				space.overlay.show_context_path = orig_show_path
+			except Exception:
+				pass
+		if orig_show_text is not None and space:
+			try:
+				space.overlay.show_text_info = orig_show_text
 			except Exception:
 				pass
 

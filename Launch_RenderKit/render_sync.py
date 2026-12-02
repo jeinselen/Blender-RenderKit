@@ -90,7 +90,13 @@ def sync_render_properties(src, dst):
 	copy_struct(src.display_settings, dst.display_settings)
 	copy_struct(src.view_settings, dst.view_settings, include=('view_transform',))
 	copy_struct(src.view_settings, dst.view_settings)
-	copy_struct(src.sequencer_colorspace_settings, dst.sequencer_colorspace_settings)
+	
+	# Sequencer colour space: apply the OCIO-independent interop_id first (Blender 5.3+)
+	# as a cross-config fallback, then copy the remaining properties (such as name) without
+	# letting a trailing interop_id ('NONE' or shared) overwrite the specific name
+	if getattr(src.sequencer_colorspace_settings, 'interop_id', 'NONE') != 'NONE':
+		copy_struct(src.sequencer_colorspace_settings, dst.sequencer_colorspace_settings, include=('interop_id',))
+	copy_struct(src.sequencer_colorspace_settings, dst.sequencer_colorspace_settings, exclude={'interop_id'})
 
 
 def sync_output_properties(src, dst):
