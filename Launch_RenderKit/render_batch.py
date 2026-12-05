@@ -297,9 +297,12 @@ class RENDERKIT_OT_batch_render_start(bpy.types.Operator):
 				return {'CANCELLED'}
 			
 			# Save current image, if assigned
-			original_image = None
-			if target.image and target.image.has_data:
-				original_image = target.image
+			# (has_data is False for an image file that hasn't been displayed or rendered yet, so don't check it)
+			original_image = target.image if target.image else None
+			
+			# Track images that already exist so only batch-loaded images are cleaned up afterwards
+			existing_images = set(img.name for img in bpy.data.images)
+			batch_images = []
 			
 			# Reset batch index value
 			settings.batch_index = 0
@@ -315,6 +318,8 @@ class RENDERKIT_OT_batch_render_start(bpy.types.Operator):
 				
 				# Import as new image if it doesn't already exist
 				image = bpy.data.images.load(os.path.join(source_folder, img_file), check_existing=True)
+				if image.name not in existing_images and image.name not in batch_images:
+					batch_images.append(image.name)
 				
 				# Set node image to the new image
 				target.image = image
@@ -333,6 +338,12 @@ class RENDERKIT_OT_batch_render_start(bpy.types.Operator):
 			# Reset node to original texture, if previously assigned
 			if original_image:
 				target.image = original_image
+			
+			# Remove images loaded by the batch that aren't used anywhere else
+			for image_name in batch_images:
+				image = bpy.data.images.get(image_name)
+				if image is not None and image.users == 0:
+					bpy.data.images.remove(image)
 		
 		# Restore manually entered batch index
 		settings.batch_index = original_batch_index

@@ -17,6 +17,8 @@ class RENDERKIT_OT_proxy_animation(bpy.types.Operator):
 		original_render_samples = scene.eevee.taa_render_samples
 		
 		# Save original file format settings
+		# (multilayer EXR is a media type in Blender 5.2+, and file_format can't be assigned to it)
+		original_media_type = getattr(scene.render.image_settings, 'media_type', None)
 		original_format = scene.render.image_settings.file_format
 		original_colormode = scene.render.image_settings.color_mode
 		original_colordepth = scene.render.image_settings.color_depth
@@ -35,12 +37,17 @@ class RENDERKIT_OT_proxy_animation(bpy.types.Operator):
 				scene.eevee.taa_render_samples = prefs.proxy_render_samples
 			
 			# Override original file format settings
-			if prefs.proxy_format == 'JPEG':
-				scene.render.image_settings.file_format = 'JPEG'
-			elif prefs.proxy_format == 'PNG':
-				scene.render.image_settings.file_format = 'PNG'
-			elif prefs.proxy_format == 'OPEN_EXR_MULTILAYER':
-				scene.render.image_settings.file_format = 'OPEN_EXR_MULTILAYER'
+			image_settings = scene.render.image_settings
+			if prefs.proxy_format == 'OPEN_EXR_MULTILAYER':
+				if original_media_type is not None:
+					image_settings.media_type = 'MULTI_LAYER_IMAGE'
+				else:
+					image_settings.file_format = 'OPEN_EXR_MULTILAYER'
+			else:
+				# Single images can't use a multilayer (or video) media type
+				if original_media_type is not None and original_media_type != 'IMAGE':
+					image_settings.media_type = 'IMAGE'
+				image_settings.file_format = prefs.proxy_format
 			
 			# Override original resolution multiplier settings
 			scene.render.resolution_percentage = prefs.proxy_resolution_multiplier
@@ -68,7 +75,11 @@ class RENDERKIT_OT_proxy_animation(bpy.types.Operator):
 			restore(scene.eevee, 'taa_render_samples', original_render_samples)
 			
 			# Restore original file format settings
-			restore(scene.render.image_settings, 'file_format', original_format)
+			# (media type first; file_format can't be assigned while it's multilayer)
+			if original_media_type is not None:
+				restore(scene.render.image_settings, 'media_type', original_media_type)
+			if original_media_type in (None, 'IMAGE'):
+				restore(scene.render.image_settings, 'file_format', original_format)
 			restore(scene.render.image_settings, 'color_mode', original_colormode)
 			restore(scene.render.image_settings, 'color_depth', original_colordepth)
 			
